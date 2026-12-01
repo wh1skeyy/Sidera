@@ -1,0 +1,27 @@
+# Collected data, caches and exports (never commit data — it can be large)
+data/
+!web/public/data/
+
+# Tokens / local env — never commit
+.env
+.env.*
+token.txt
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
+build/
+
+# Node / Vite
+node_modules/
+dist/
+.vite/
+*.local
+
+# OS noise
+.DS_Store
+Thumbs.db
+desktop.ini
