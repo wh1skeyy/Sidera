@@ -19,52 +19,74 @@
         <div class="brand">
           <span class="brand__mark" aria-hidden="true"></span>
           <span class="brand__name">Sidera</span>
-          <span class="brand__sub">GitHub topic map</span>
+          <span class="brand__sub brand__sub--galaxy">GitHub topic map</span>
+          <span class="brand__sub brand__sub--mono">Scientific atlas · Vol. IV</span>
         </div>
 
         <div class="search" role="search" aria-label="Search topics">
           <label class="visually-hidden" for="search-input">Search topics</label>
-          <input
-            id="search-input"
-            class="search__input"
-            type="text"
-            inputmode="search"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="Search topics"
-            role="combobox"
-            aria-expanded="false"
-            aria-controls="search-listbox"
-            aria-autocomplete="list"
-          />
-          <ul id="search-listbox" class="search__list" role="listbox" aria-label="Topic suggestions" hidden></ul>
+          <div class="search__field">
+            <svg class="search__icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5"></circle>
+              <path d="m16 16 4.5 4.5"></path>
+            </svg>
+            <input
+              id="search-input"
+              class="search__input"
+              type="text"
+              inputmode="search"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Search topics"
+              role="combobox"
+              aria-expanded="false"
+              aria-controls="search-listbox"
+              aria-autocomplete="list"
+            />
+            <span id="search-hint" class="search__hint" aria-hidden="true"><kbd>/</kbd></span>
+          </div>
+          <div id="search-popover" class="search__popover" hidden>
+            <ul id="search-listbox" class="search__list" role="listbox" aria-label="Topic suggestions"></ul>
+            <div id="search-footer" class="search__footer" aria-hidden="true" hidden>
+              <span class="search__legend"><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
+              <span class="search__legend"><kbd>↵</kbd> Open</span>
+              <span class="search__legend"><kbd>Esc</kbd> Close</span>
+            </div>
+          </div>
           <p id="search-status" class="visually-hidden" role="status"></p>
         </div>
 
         <div class="actions">
-          <button id="reset-view" class="button button--quiet" type="button" title="Reset the camera view">
-            Reset view
+          <button id="reset-view" class="button button--ghost" type="button" title="Reset the camera view">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M4 10a8 8 0 1 1 2 7"></path>
+              <path d="M4 4v6h6"></path>
+            </svg>
+            <span class="button__label">Reset view</span>
           </button>
           <div class="theme-switch" role="group" aria-label="Visual theme">
             <button class="theme-switch__button" type="button" data-theme-choice="galaxy" aria-pressed="true">
-              Galaxy
+              <span class="theme-switch__dot" aria-hidden="true"></span>
+              <span>Galaxy</span>
             </button>
             <button class="theme-switch__button" type="button" data-theme-choice="mono" aria-pressed="false">
-              Mono
+              <span class="theme-switch__dot" aria-hidden="true"></span>
+              <span>Mono</span>
             </button>
           </div>
           <button
             id="text-scale"
-            class="button button--quiet button--icon"
+            class="button button--ghost button--icon"
             type="button"
             aria-pressed="false"
+            aria-label="Larger interface text"
             title="Larger interface text"
           >
-            Aa
+            <span aria-hidden="true">Aa</span>
           </button>
           <button
             id="panel-toggle"
-            class="button button--quiet button--icon"
+            class="button button--ghost button--icon"
             type="button"
             aria-expanded="false"
             aria-controls="panel"
@@ -86,7 +108,7 @@
 
         <aside id="side-index" class="side-index" aria-label="Topic index">
           <div class="side-index__head">
-            <span class="side-index__title">Index</span>
+            <span class="side-index__title">Cluster index</span>
             <span class="side-index__count" id="side-index-count"></span>
           </div>
           <ol id="side-index-list" class="side-index__list"></ol>
@@ -102,60 +124,113 @@
           </div>
         </div>
 
-        <section
-          id="panel"
-          class="panel"
-          aria-label="Selected topic"
-          hidden
-        >
+        <section id="panel" class="panel" aria-label="Selected topic" hidden>
+          <div id="panel-grab" class="panel__grab" aria-hidden="true"></div>
           <header class="panel__head">
             <div class="panel__heading">
               <span class="panel__eyebrow" id="panel-eyebrow">Topic</span>
               <h2 class="panel__title" id="panel-title">--</h2>
             </div>
-            <button id="panel-close" class="button button--quiet button--icon" type="button" aria-label="Close details">
-              Close
+            <button id="panel-close" class="button button--ghost button--icon panel__close" type="button" aria-label="Close details">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="m6 6 12 12M18 6 6 18"></path>
+              </svg>
             </button>
           </header>
           <dl class="panel__stats" id="panel-stats"></dl>
-          <div class="panel__section">
-            <h3 class="panel__subtitle" id="panel-related-title">Related topics</h3>
+          <div class="panel__section panel__section--related">
+            <div class="panel__section-head">
+              <h3 class="panel__subtitle" id="panel-related-title">Related topics</h3>
+              <span class="panel__section-note">Jaccard affinity</span>
+            </div>
             <ul id="panel-related" class="panel__related"></ul>
           </div>
           <div class="panel__section">
-            <h3 class="panel__subtitle">Top repositories</h3>
+            <div class="panel__section-head">
+              <h3 class="panel__subtitle">Top repositories</h3>
+              <span class="panel__section-note">By stars</span>
+            </div>
             <ul id="panel-repos" class="panel__repos"></ul>
           </div>
           <p id="panel-note" class="panel__note"></p>
         </section>
 
-        <div id="filters" class="filters" role="group" aria-label="Cluster filters">
-          <span class="filters__label">Clusters</span>
-          <div id="filter-chips" class="filters__chips"></div>
-          <button id="filters-clear" class="button button--quiet filters__clear" type="button" hidden>
-            Show all
-          </button>
+        <div id="filters" class="legend" role="group" aria-label="Cluster filters" data-collapsed="false" data-expanded="false">
+          <div class="legend__head">
+            <button id="legend-toggle" class="legend__toggle" type="button" aria-expanded="true" aria-controls="legend-body">
+              <span class="legend__glyph" aria-hidden="true"></span>
+              <span class="legend__title">Clusters</span>
+              <span class="legend__summary" id="legend-summary">--</span>
+              <svg class="legend__chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="m6 15 6-6 6 6"></path>
+              </svg>
+            </button>
+            <button id="filters-clear" class="button button--quiet legend__clear" type="button" hidden>Show all</button>
+          </div>
+          <div id="legend-body" class="legend__body">
+            <div class="legend__filter">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle cx="11" cy="11" r="6.5"></circle>
+                <path d="m16 16 4.5 4.5"></path>
+              </svg>
+              <label class="visually-hidden" for="cluster-filter">Filter clusters</label>
+              <input
+                id="cluster-filter"
+                class="legend__filter-input"
+                type="search"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Filter clusters"
+              />
+            </div>
+            <div id="filter-chips" class="legend__list" role="group" aria-label="Clusters"></div>
+            <p id="legend-empty" class="legend__empty" hidden>No cluster matches.</p>
+          </div>
         </div>
 
-        <p id="hud-note" class="hud-note"></p>
+        <div id="onboarding" class="onboarding" role="note" aria-label="How to explore" hidden>
+          <div class="onboarding__card">
+            <span class="onboarding__eyebrow">First orbit</span>
+            <p class="onboarding__copy">
+              Drag to orbit <span aria-hidden="true">·</span> Scroll to zoom <span aria-hidden="true">·</span> Click a topic
+              <span aria-hidden="true">·</span> Press <kbd>/</kbd> to search
+            </p>
+            <button id="onboarding-close" class="onboarding__close" type="button" aria-label="Dismiss tips">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="m6 6 12 12M18 6 6 18"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <p id="hud-note" class="hud-note footer-note" hidden></p>
         <div id="perf" class="perf" hidden></div>
         <output id="diagnostics" class="visually-hidden" aria-hidden="true"></output>
         <div id="toast" class="toast" role="status" aria-live="polite"></div>
       </main>
 
       <div id="loading" class="overlay" role="status" aria-live="polite">
-        <div class="overlay__box">
-          <div class="loading-mark" aria-hidden="true"></div>
+        <div class="overlay__card">
+          <div class="loading-orbit" aria-hidden="true"><span></span></div>
+          <span class="overlay__eyebrow">Sidera · topic atlas</span>
           <p class="overlay__title" id="loading-title">Loading the topic map</p>
           <p class="overlay__detail" id="loading-detail">Fetching graph data...</p>
+          <span class="overlay__progress" aria-hidden="true"><span></span></span>
         </div>
       </div>
 
       <div id="error" class="overlay overlay--error" role="alert" hidden>
-        <div class="overlay__box">
+        <div class="overlay__card">
+          <span class="overlay__eyebrow">Signal lost</span>
           <p class="overlay__title">The topic map could not be loaded</p>
           <p class="overlay__detail" id="error-detail"></p>
-          <button id="error-retry" class="button" type="button">Try again</button>
+          <button id="error-retry" class="button button--primary" type="button">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M4 10a8 8 0 1 1 2 7"></path>
+              <path d="M4 4v6h6"></path>
+            </svg>
+            Try again
+          </button>
         </div>
       </div>
     </div>

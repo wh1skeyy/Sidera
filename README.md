@@ -16,6 +16,7 @@ renderer kept as a 2D fallback.
 | 4A | Galaxy theme (2D) | ✅ implemented, refined, screenshots — now the fallback path |
 | 4B | Mono theme (2D) | ✅ implemented, refined, screenshots — now the fallback path |
 | 5 | 3D conversion (Three.js, 3D layout, both themes in perspective) | ✅ implemented, verified, screenshots |
+| 6 | UI redesign (Stitch reference: tokens, top bar, cluster legend, details panel, mobile sheet, footer) | ✅ implemented, verified, screenshots |
 
 ## Repository layout
 
@@ -228,11 +229,17 @@ build deploys as-is after running the stage-2 command above.
   percentages + top repositories with star counts).
 * **Related-topic buttons** load the next topic and fly to it.
 * **Escape** deselects (or clears search). **Reset view** restores the camera.
-* **Cluster chips / side index** toggle clusters on and off (`Show all` resets).
+* **Cluster legend / side index** toggle clusters on and off. The legend is
+  collapsible, lists every real cluster with its count, filters within the list,
+  and resets with `Show all (N hidden)`. On mobile it becomes a chip rail plus an
+  `All clusters` drawer; Mono keeps its left index on desktop.
 * **Theme switch** keeps the camera position and the current selection.
   URL hash carries topic, theme and (3D) the camera:
   `#topic=python&theme=mono&cam=theta,phi,distance,tx,ty,tz` is shareable.
 * **Larger text** toggle (`Aa`, persisted in `localStorage`).
+* **Onboarding card** on the first visit ("Drag to orbit · Scroll to zoom ·
+  Click a topic · Press / to search"); dismissible, persisted in `localStorage`,
+  and it hides itself on the first interaction.
 * Loading and error overlays; errors are retryable.
 
 ### The data note
@@ -249,12 +256,13 @@ and does not encode a measured quantity.
 ### Accessibility
 
 Search is a proper ARIA combobox/listbox with live status text; chips and the
-side index are real buttons with `aria-pressed`; `Escape` deselects; the details
-panel is reachable from the keyboard and closes with `Escape`; a skip link goes
-to the topic index area; `prefers-reduced-motion` disables twinkle, pulses and
-camera animations; the larger-text mode enlarges body copy and controls while
-metadata stays micro; mobile controls are ≥39–44 px tall and the layout has no
-horizontal scroll at 390 px.
+side index are real buttons with `aria-pressed`; the search palette and legend
+toggle expose their state with `aria-expanded`; the labelled details panel closes
+with `Escape` or its close button; a skip link goes to the topic index area;
+`prefers-reduced-motion` disables twinkle, pulses, panel slides and camera
+animations; the larger-text mode enlarges body copy and controls while metadata
+stays micro; text and focus tokens are checked for WCAG AA contrast; mobile touch
+targets are ≥44 px and the layout has no horizontal scroll at 390 px.
 
 ### Performance measured on this machine
 
@@ -272,9 +280,9 @@ Test device: **Opera 132 (Chromium 148 engine), Windows, 1600×900, 6 CPU cores,
 | mobile 390×844, `?quality=low` | ~9.5 ms (EMA, still settling; warm-up 46 ms) | 4.5 ms |
 | 2D fallback (Sigma) | 20–24 ms | 28–57 ms |
 
-The production build (`npm run build`) is 1,082 KB JS (273 KB gzip) + 18.7 KB
-CSS (4.2 KB gzip). Three.js accounts for most of the increase; the previous 2D
-bundle was 494 KB JS (127 KB gzip).
+The production build (`npm run build`) is 1,088 KB JS (275 KB gzip) + 40.2 KB
+CSS (7.8 KB gzip). Three.js accounts for most of the JS; the redesigned UI added
+about 21 KB of CSS. The previous 2D bundle was 494 KB JS (127 KB gzip).
 
 **What could not be measured here:** presented frame rate. The browser window
 used by this automation setup is positioned off-screen (`screenX = -32000`), so
@@ -464,21 +472,63 @@ the automation window is off-screen, so Chromium throttles
 
 | File | What it shows |
 | --- | --- |
-| `galaxy-3d-overview.png` | 3D Galaxy overview: perspective disk, bright core, stars, dust |
-| `galaxy-3d-selection.png` | 3D Galaxy selection: dimmed field, 15 light trails, labels, panel |
+| `galaxy-3d-overview.png` | 3D Galaxy overview with the new top bar, cluster legend and footer data note |
+| `galaxy-3d-selection.png` | 3D Galaxy selection: dimmed field, light trails, labels, details panel and Jaccard bars |
 | `galaxy-3d-closeup.png` | 3D Galaxy after a search flight: close-up of the focused topic |
-| `mono-3d-overview.png` | 3D Mono overview: perspective grid, hairline edges, 23 cluster labels |
-| `mono-3d-selection.png` | 3D Mono selection: inverted node, focus lines, labels, panel |
+| `mono-3d-overview.png` | 3D Mono overview: perspective grid, left cluster index, corner readouts, hairlines |
+| `mono-3d-selection.png` | 3D Mono selection: inverted node, focus lines, labels, details panel |
 | `mono-3d-closeup.png` | 3D Mono after a search flight |
-| `mobile-galaxy-3d.png`, `mobile-mono-3d.png` | 390×844 3D mobile layout |
-| `galaxy-overview.png`, `galaxy-zoom.png`, `galaxy-selection.png` | 2D fallback Galaxy path |
-| `mono-overview.png`, `mono-zoom.png`, `mono-selection.png`, `mono-large-text.png`, `mobile-galaxy.png`, `mobile-mono-selection.png` | 2D fallback Mono path |
+| `mobile-galaxy-3d.png`, `mobile-mono-3d.png` | 390×844 3D mobile layout: compact bar, chip rail, footer note |
+| `galaxy-overview.png`, `galaxy-zoom.png`, `galaxy-selection.png` | 2D fallback Galaxy path (still supported: `?mode=2d`) |
+| `mono-overview.png`, `mono-zoom.png`, `mono-selection.png`, `mono-large-text.png`, `mobile-galaxy.png`, `mobile-mono-selection.png` | 2D fallback Mono path, including the larger-text mode and the mobile bottom sheet |
+
+## Stage 6 — UI redesign
+
+The interface was ported from the Stitch reference in `design/`: a visual
+reference only, never pasted. The exported HTML uses Tailwind CDN, Google Fonts
+and hardcoded sample numbers; the real app keeps its own DOM ids, ARIA wiring,
+state, camera and payload. Every count, percentage and date on screen still
+comes from the graph payload.
+
+* **Tokens** live in `web/src/styles/tokens.css`: surfaces, borders, text
+  primary/secondary/muted, accent, focus ring, radii, elevation, spacing and
+  type scales. Themes override colors only (`galaxy.ts` / `mono.ts` expose the
+  same key set on `<html>`), so both themes share one layout. Galaxy is
+  glass/glow with per-cluster hues; Mono is #000/#fff hairlines, square corners
+  and no glow.
+* **Top bar**: brand, command-style search with a visible `/` hint, keyboard
+  footer and active-row highlight, Reset view, a Galaxy/Mono segmented switch
+  and the persisted larger-text toggle. The mobile bar fits in two rows with a
+  full-width search and 44 px touch targets.
+* **Cluster legend**: all 31 real clusters, each with its color dot, label and
+  count, an in-list filter, per-cluster toggle and `Show all (N hidden)`. It
+  collapses and floats over the stage; mobile turns it into a chip rail with an
+  `All clusters` drawer. Mono keeps its left index on desktop.
+* **Details panel**: real stat tiles (repositories, connections, related),
+  related topics with the Jaccard percentage, a tooltip, and a thin bar scaled
+  relative to the strongest neighbour, plus the top repositories. On mobile it
+  is a bottom sheet with peek/half/full heights, a drag handle, a close button
+  and `Escape`.
+* **Footer data note** now occupies a reserved footer lane; measured at
+  1600×900 and 390×844 it never overlaps the legend, panel or readouts. Mono
+  readouts were re-laned around the panel for the same reason.
+* **Onboarding**: a dismissible first-visit card (localStorage in `try`/`catch`,
+  hides on the first pointer/wheel/key event) sits over the canvas without
+  blocking it.
+* **Motion**: 200 ms panel slide-in, related bars grow on open, subtle hover glow
+  in Galaxy; all of it is disabled under `prefers-reduced-motion`.
+
+Deviations from the reference: Geist and JetBrains Mono are not bundled, so the
+system stack is used (no runtime CDN); the Stitch sample numbers, fake telemetry,
+decorative DOM starfield and mobile bottom app-nav were not reproduced because
+the 3D scene already provides the atmosphere and all numbers must stay real.
+The existing DOM ids were kept, and the 2D Sigma fallback was left untouched.
 
 ## Tests
 
 ```bash
 python -m pytest        # 76 tests: collector + graph pipeline + 3D layout
-cd web && npm test      # 15 tests: 3D disk layout, theme rules, URL state (incl. camera), store
+cd web && npm test      # 22 tests: 3D disk layout, theme rules, URL state (incl. camera), store, UI helpers
 cd web && npm run typecheck
 ```
 
@@ -489,7 +539,8 @@ determinism/normalisation/anchors, and payload compactness. The web tests cover
 the deterministic 3D disk transform (z thickness and grain), cluster cohesion,
 the spiral-arm placement, both themes' presentation rules (Mono selection
 inversion and edge visibility, Galaxy zero-edge strategy and dimming), URL
-parsing (including camera share validation) and the store.
+parsing (including camera share validation), the store, and the UI helpers
+(relative Jaccard bar scaling and the onboarding dismissal storage guard).
 
 Fixtures are test-only; every number reported from a real run comes from GitHub.
 
@@ -533,8 +584,13 @@ whole population still takes thousands of pages.
   and throttles `requestAnimationFrame` (see the performance section). The
   steady-state render-pass cost, draw calls and edge counts are reported instead.
 * **A real mobile GPU / real touch gestures.** The 390×844 layout was exercised
-  through viewport emulation on the desktop GPU; pinch and momentum were not
-  physically tested.
+  through viewport emulation on the desktop GPU, including the bottom sheet's
+  peek/half/full snapping (driven with synthetic pointer events); physical pinch,
+  momentum and a device GPU were not tested.
+* **A physical sighted review of the redesign**, as above: layout was checked
+  programmatically (element rectangles, overlaps, contrast tokens, font sizes,
+  horizontal scroll at 390 px) and the screenshots were kept, but no human
+  aesthetic sign-off was possible in this setup.
 * **A browser without WebGL2.** The `?mode=2d` path was verified; the automatic
   no-WebGL2 branch is covered by the same factory but was not run on an actual
   legacy browser.

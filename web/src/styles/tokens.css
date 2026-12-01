@@ -1,0 +1,98 @@
+/* Sidera design tokens.
+ *
+ * Layout, spacing, type and radius live here. The colours that change with the
+ * theme are declared on the theme objects (web/src/themes/*.ts) and applied as
+ * inline custom properties on <html> by applyThemeCss(). The defaults below are
+ * the Galaxy values and only cover the first paint before boot() runs.
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* Type */
+  --font-ui: "Geist", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, monospace;
+  --text-2xs: 0.7333rem; /* 11px - mono micro labels, never smaller */
+  --text-xs: 0.8667rem; /* 13px - minimum readable UI text */
+  --text-sm: 0.9333rem; /* 14px */
+  --text-base: 1rem; /* 15px */
+  --text-md: 1.1333rem; /* 17px */
+  --text-lg: 1.4667rem; /* 22px */
+  --text-xl: 2.1333rem; /* 32px */
+  --tracking-label: 0.12em;
+  --tracking-micro: 0.16em;
+
+  /* Spacing (4px base) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --gutter: 1.5rem;
+
+  /* Shape */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-pill: 999px;
+
+  /* Shell */
+  --topbar-h: 3.5rem;
+  --footer-h: 2.75rem;
+  --legend-w: 17.5rem;
+  --panel-w: 23rem;
+  --z-canvas: 2;
+  --z-decoration: 3;
+  --z-labels: 4;
+  --z-readouts: 5;
+  --z-legend: 6;
+  --z-panel: 7;
+  --z-onboarding: 9;
+  --z-toast: 20;
+  --z-overlay: 50;
+  --transition-fast: 140ms ease;
+  --transition: 180ms ease;
+  --transition-sheet: 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* Default (Galaxy) colours, replaced by applyThemeCss at boot. */
+  --bg: #11131b;
+  --bg-soft: #0b0e16;
+  --surface-1: #191b23;
+  --surface-2: #1d1f27;
+  --surface-3: #272a32;
+  --surface-4: #32343d;
+  --fg: #e1e2ed;
+  --fg-muted: #c1c7d3;
+  --fg-faint: #8b919d;
+  --outline: #414751;
+  --accent: #a4c9ff;
+  --accent-soft: #60a5fa;
+  --accent-warm: #ffb95f;
+  --accent-rose: #ffb2b9;
+  --focus: #a4c9ff;
+  --hairline: rgba(150, 170, 220, 0.16);
+  --panel-bg: rgba(17, 19, 27, 0.9);
+  --panel-border: rgba(139, 145, 157, 0.28);
+  --chip-bg: rgba(25, 27, 35, 0.72);
+  --glow: 0 0 24px rgba(96, 165, 250, 0.24);
+  --shadow-panel: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+/* Mono is square, flat and hairline-driven. Layout never changes between
+   themes - only the skin. */
+[data-theme="mono"] {
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-pill: 0;
+}
+
+html[data-text-scale="large"] {
+  font-size: 17.5px;
+}

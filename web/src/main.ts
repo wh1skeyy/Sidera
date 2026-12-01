@@ -1,3 +1,4 @@
+import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/themes.css";
 
@@ -14,6 +15,7 @@ import { diskArmCount } from "./graph/diskLayout";
 import { galaxyColor } from "./themes/galaxy";
 import { ClusterOverlay } from "./ui/clusterOverlay";
 import { ClusterFilters } from "./ui/filters";
+import { Onboarding } from "./ui/onboarding";
 import { Panel } from "./ui/panel";
 import { Readouts } from "./ui/readouts";
 import { SearchController } from "./ui/search";
@@ -44,6 +46,7 @@ let panel: Panel | null = null;
 let filters: ClusterFilters | null = null;
 let sideIndex: SideIndex | null = null;
 let readouts: Readouts | null = null;
+let onboarding: Onboarding | null = null;
 let pendingCamera: CameraShare | null = null;
 let cameraUrlTimer = 0;
 let cameraUrlReadyAt = Number.POSITIVE_INFINITY;
@@ -150,6 +153,7 @@ async function load(): Promise<void> {
       }
     }
     announceData(graph);
+    onboarding?.show();
   } catch (error) {
     const message =
       error instanceof DataError
@@ -167,12 +171,12 @@ function announceData(graph: GraphData): void {
   const date = meta.data_date ? meta.data_date.slice(0, 10) : meta.generated_at.slice(0, 10);
   const note = [
     `Data ${date}`,
-    `repositories >= ${meta.min_repo_stars ?? 100} stars`,
+    `repositories ≥ ${meta.min_repo_stars ?? 100} stars`,
     `${meta.repos.toLocaleString()} repos`,
     `${meta.topics_kept.toLocaleString()} topics`,
     `${meta.edges.toLocaleString()} connections`,
     "cluster placement is decorative",
-  ].join("  -  ");
+  ].join(" · ");
   setText("hud-note", note);
   element<HTMLElement>("hud-note").hidden = false;
 }
@@ -180,6 +184,9 @@ function announceData(graph: GraphData): void {
 /* ------------------------------------------------------------- wiring */
 
 function wireChrome(): void {
+  onboarding = new Onboarding(element<HTMLElement>("onboarding"), element<HTMLButtonElement>("onboarding-close"));
+  wireLegend();
+
   element<HTMLButtonElement>("reset-view").addEventListener("click", () => {
     renderer?.resetView();
     clusterOverlay?.schedule();
@@ -232,6 +239,45 @@ function wireChrome(): void {
   });
 }
 
+/* ------------------------------------------------------------- legend */
+
+function wireLegend(): void {
+  const legend = element<HTMLElement>("filters");
+  const toggle = element<HTMLButtonElement>("legend-toggle");
+  const title = legend.querySelector<HTMLElement>(".legend__title");
+  const mobile = window.matchMedia("(max-width: 760px)");
+
+  const sync = () => {
+    const isMobile = mobile.matches;
+    const expanded = isMobile
+      ? legend.dataset.expanded === "true"
+      : legend.dataset.collapsed !== "true";
+    toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+    if (title) {
+      title.textContent = isMobile ? "All clusters" : "Clusters";
+    }
+    // Keep both attributes coherent across a resize.
+    legend.dataset.expanded = String(isMobile && expanded);
+    legend.dataset.collapsed = String(!isMobile && !expanded);
+  };
+
+  toggle.addEventListener("click", () => {
+    if (mobile.matches) {
+      legend.dataset.expanded = legend.dataset.expanded === "true" ? "false" : "true";
+    } else {
+      legend.dataset.collapsed = legend.dataset.collapsed === "true" ? "false" : "true";
+    }
+    sync();
+    clusterOverlay?.schedule();
+  });
+
+  mobile.addEventListener("change", () => {
+    sync();
+    clusterOverlay?.schedule();
+  });
+  sync();
+}
+
 /* ------------------------------------------------------------- setup */
 
 function setupApp(graph: GraphData): void {
@@ -251,6 +297,8 @@ function setupApp(graph: GraphData): void {
       input: element<HTMLInputElement>("search-input"),
       listbox: element<HTMLUListElement>("search-listbox"),
       status: element<HTMLElement>("search-status"),
+      popover: element<HTMLElement>("search-popover"),
+      footer: element<HTMLElement>("search-footer"),
     },
     graph.topics.map((topic) => ({ name: topic.name, count: topic.count })),
     {
@@ -290,6 +338,12 @@ function setupApp(graph: GraphData): void {
     element<HTMLButtonElement>("filters-clear"),
     graph.clusters,
     applyHidden,
+    {
+      searchInput: element<HTMLInputElement>("cluster-filter"),
+      emptyNote: element<HTMLElement>("legend-empty"),
+      summary: element<HTMLElement>("legend-summary"),
+      colorFor: (cluster) => galaxyColor(cluster.id),
+    },
   );
   sideIndex = new SideIndex(
     element<HTMLOListElement>("side-index-list"),
@@ -454,7 +508,7 @@ function cameraShare(): CameraShare | null {
 function dataNote(graph: GraphData): string {
   const meta = graph.meta;
   const date = meta.data_date ? meta.data_date.slice(0, 10) : meta.generated_at.slice(0, 10);
-  return `Data ${date} - repositories with >= ${meta.min_repo_stars ?? 100} stars`;
+  return `Data ${date} · repositories with ≥ ${meta.min_repo_stars ?? 100} stars`;
 }
 
 function selectTopic(topic: string | null, options: { reason?: string; fly?: boolean } = {}): void {
@@ -468,6 +522,7 @@ function selectTopic(topic: string | null, options: { reason?: string; fly?: boo
     decoration?.setFocus(null, []);
     decoration?.setEdges([]);
     panel?.hide();
+    element<HTMLElement>("stage").classList.remove("is-panel-open");
     writeUrl(null, store.get().theme, cameraShare());
     readouts?.setCamera(renderer?.getCameraState()?.ratio ?? 1, null);
     return;
@@ -511,6 +566,7 @@ function selectTopic(topic: string | null, options: { reason?: string; fly?: boo
   if (options.fly) {
     renderer?.flyTo(topic);
   }
+  element<HTMLElement>("stage").classList.add("is-panel-open");
   clusterOverlay?.schedule();
   readouts?.setCamera(renderer?.getCameraState()?.ratio ?? 1, topic);
   void loadPanelRepos(node);

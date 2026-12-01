@@ -183,7 +183,19 @@ export class ClusterOverlay {
   private uiKeepOuts(size: { width: number; height: number }): Box[] {
     const origin = this.svg.getBoundingClientRect();
     const boxes: Box[] = [];
-    for (const id of ["side-index", "readout-cursor", "readout-camera", "readout-corner", "filters", "hud-note", "panel"]) {
+    for (const id of [
+      "side-index",
+      "readout-cursor",
+      "readout-camera",
+      "readout-corner",
+      "filters",
+      "legend-toggle",
+      "legend-body",
+      "onboarding",
+      "hud-note",
+      "perf",
+      "panel",
+    ]) {
       const element = document.getElementById(id);
       if (!element || element.offsetWidth === 0 || element.offsetHeight === 0) {
         continue;

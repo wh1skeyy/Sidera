@@ -9,6 +9,9 @@ export interface SearchElements {
   input: HTMLInputElement;
   listbox: HTMLUListElement;
   status: HTMLElement;
+  /** Wrapper holding the list plus the keyboard-hint footer. */
+  popover?: HTMLElement;
+  footer?: HTMLElement;
 }
 
 interface Suggestion {
@@ -84,11 +87,10 @@ export class SearchController {
   }
 
   private renderList(query: string): void {
-    const { listbox, input } = this.elements;
+    const { listbox } = this.elements;
     listbox.replaceChildren();
     if (this.suggestions.length === 0) {
-      listbox.hidden = true;
-      input.setAttribute("aria-expanded", "false");
+      this.setOpen(false);
       return;
     }
     for (const [index, suggestion] of this.suggestions.entries()) {
@@ -114,8 +116,19 @@ export class SearchController {
       listbox.append(item);
     }
     void query;
-    listbox.hidden = false;
-    input.setAttribute("aria-expanded", "true");
+    this.setOpen(true);
+  }
+
+  private setOpen(open: boolean): void {
+    const { listbox, input, popover, footer } = this.elements;
+    listbox.hidden = !open || this.suggestions.length === 0;
+    if (popover) {
+      popover.hidden = !open || this.suggestions.length === 0;
+    }
+    if (footer) {
+      footer.hidden = !open || this.suggestions.length === 0;
+    }
+    input.setAttribute("aria-expanded", open && this.suggestions.length > 0 ? "true" : "false");
   }
 
   private announce(message: string): void {
@@ -123,8 +136,7 @@ export class SearchController {
   }
 
   private closeList(): void {
-    this.elements.listbox.hidden = true;
-    this.elements.input.setAttribute("aria-expanded", "false");
+    this.setOpen(false);
     this.elements.input.removeAttribute("aria-activedescendant");
     this.activeIndex = -1;
   }
