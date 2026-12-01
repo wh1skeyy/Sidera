@@ -3,7 +3,8 @@
 Each node is a GitHub **topic**; two topics are connected when they appear on
 the same repositories. The site is fully static (no backend): a Python pipeline
 collects public data and exports graph files; a TypeScript/Vite frontend renders
-them with Sigma.js (WebGL) and Graphology.
+them in **3D with Three.js** (WebGL2), with the original Sigma.js (WebGL)
+renderer kept as a 2D fallback.
 
 **Stage status**
 
@@ -12,15 +13,16 @@ them with Sigma.js (WebGL) and Graphology.
 | 1 | Python data collection (repositories → JSONL) | ✅ implemented, tested, run on real data |
 | 2 | Graph processing (topics, edges, clusters, layout) | ✅ implemented, tested, built from the real crawl |
 | 3 | Shared frontend (Sigma.js, interactions, state) | ✅ implemented, built, exercised in a browser |
-| 4A | Galaxy theme | ✅ implemented, refined, screenshots |
-| 4B | Mono theme | ✅ implemented, refined, screenshots |
+| 4A | Galaxy theme (2D) | ✅ implemented, refined, screenshots — now the fallback path |
+| 4B | Mono theme (2D) | ✅ implemented, refined, screenshots — now the fallback path |
+| 5 | 3D conversion (Three.js, 3D layout, both themes in perspective) | ✅ implemented, verified, screenshots |
 
 ## Repository layout
 
 ```
 sidera/collector/     Stage 1: GitHub search client, slicing, SQLite cache, CLI
-sidera/graph/         Stage 2: co-occurrence graph, Louvain, ForceAtlas2, JSON export
-web/                  Stage 3+: Vite + TypeScript + Sigma.js frontend
+sidera/graph/         Stage 2: co-occurrence graph, Louvain, 3D ForceAtlas2, JSON export
+web/                  Stage 3+: Vite + TypeScript + Three.js (3D) / Sigma.js (2D fallback)
 web/public/data/      Generated graph payloads served by the site
 docs/screenshots/     Screenshots captured from the running app
 tests/                Python tests
@@ -142,7 +144,7 @@ python -m sidera.graph \
   --input data/repos.jsonl \
   --out-dir web/public/data \
   --min-topic-repos 8 --min-shared 2 --top-edges 15 \
-  --layout-iterations 400 --seed 42
+  --layout-iterations 160 --seed 42
 ```
 
 What it does:
@@ -158,20 +160,22 @@ What it does:
    **union** of both endpoints' selections, so every kept edge is wanted by at
    least one endpoint.
 4. **Clustering** — Louvain on the weighted graph (NetworkX), fixed seed.
-5. **Layout** — ForceAtlas2 precomputed with a fixed seed (NetworkX), then
-   normalised (zero mean, 95th-percentile radius = 1). No layout runs in the
-   browser.
+5. **Layout** — 3D ForceAtlas2 precomputed with a fixed seed
+   (`sidera/graph/layout3d.py`, numpy; see stage 5), then normalised (zero mean,
+   95th-percentile radius = 1). No layout runs in the browser.
 6. **Export** — compact JSON plus per-cluster detail files:
 
 | File | Contents |
 | --- | --- |
-| `web/public/data/graph.json` | `meta`, `clusters`, `nodes: [name,count,x,y,cluster]`, `edges: [source,target,weight,shared]` |
+| `web/public/data/graph.json` | `meta`, `clusters`, `nodes: [name,count,x,y,z,cluster]`, `edges: [source,target,weight,shared]` |
 | `web/public/data/details/<cluster>.json` | top 10 repositories by stars for every topic in that cluster |
 | `data/graph-report.json` | build report: counts, file sizes, largest clusters, layout/clustering settings |
 
 Everything is deterministic for the same input and flags: node order is
 (count desc, name asc), cluster ids are re-indexed by size, Louvain and
-ForceAtlas2 seeds are fixed, and edges are emitted sorted by `(source, target)`.
+ForceAtlas2 seeds are fixed, the 3D layout starts from seeded cluster anchors and
+cools on a fixed geometric schedule, and edges are emitted sorted by
+`(source, target)`.
 
 ### Full build result (real crawl, 2026-12-01)
 
@@ -184,8 +188,8 @@ ForceAtlas2 seeds are fixed, and edges are emitted sorted by `(source, target)`.
 | edges after top-15 union | **36,526** |
 | isolated nodes | 3 |
 | clusters (Louvain, seed 42) | **31** |
-| layout | ForceAtlas2, seed 42, 400 iterations (316 s total build) |
-| `graph.json` | 910 KiB |
+| layout | ForceAtlas2 **3D**, seed 42, 160 iterations (72.4 s total build) |
+| `graph.json` | 941 KiB (6-element nodes: `z` added) |
 | detail files | 3.73 MiB total |
 | data date | 2026-12-01T17:10:04Z |
 
@@ -195,9 +199,11 @@ Largest clusters by topic count (label = its top topics): `ai · llm · mcp`,
 
 ## Stage 3 — shared frontend
 
-Static Vite app (`web/`) using Sigma.js v4 (WebGL) + Graphology. Both themes
-share the same payload, the same precomputed disk layout, the same state and the
-same interactions; a theme may only change presentation.
+Static Vite app (`web/`). The default renderer is **Three.js 0.187 (3D)**; the
+Sigma.js v4 + Graphology renderer remains as a fallback (`?mode=2d`, or when the
+browser has no WebGL2). Both renderers share the same payload, the same
+precomputed 3D layout, the same state and the same interactions; a theme may only
+change presentation.
 
 ```bash
 cd web
@@ -213,7 +219,8 @@ build deploys as-is after running the stage-2 command above.
 
 ### Controls
 
-* **Pan / zoom / pinch**, double-click to reset the view.
+* **Orbit / pan / zoom / pinch** (3D) or pan / zoom / pinch (2D fallback);
+  double-click resets the view.
 * **Search** with autocomplete: `↑ ↓` to move, `Enter` to select and fly to the
   topic, `Escape` to clear. `/` focuses search from anywhere.
 * **Click a topic** to highlight up to its 15 strongest neighbours, dim
@@ -223,7 +230,8 @@ build deploys as-is after running the stage-2 command above.
 * **Escape** deselects (or clears search). **Reset view** restores the camera.
 * **Cluster chips / side index** toggle clusters on and off (`Show all` resets).
 * **Theme switch** keeps the camera position and the current selection.
-  URL hash carries both: `#topic=python&theme=mono` is shareable.
+  URL hash carries topic, theme and (3D) the camera:
+  `#topic=python&theme=mono&cam=theta,phi,distance,tx,ty,tz` is shareable.
 * **Larger text** toggle (`Aa`, persisted in `localStorage`).
 * Loading and error overlays; errors are retryable.
 
@@ -255,13 +263,18 @@ Test device: **Opera 132 (Chromium 148 engine), Windows, 1600×900, 6 CPU cores,
 
 | Metric | Galaxy | Mono |
 | --- | --- | --- |
-| graph payload load (dev server, warm) | 419–447 ms | 447–647 ms |
-| time to first rendered frame | 342–370 ms | 370–536 ms |
-| Sigma render pass | 20–24 ms | 28–57 ms (shader warm-up included; 36 ms typical with a selection) |
-| decoration canvas draw pass | 3.0–3.8 ms | — (not used) |
-| edges handed to Sigma | 0 (selection trails drawn by the decoration layer) | 6,088 overview edges + up to 15 on-demand focus edges |
+| graph payload load (production preview, warm) | 315–833 ms | 315–833 ms |
+| time to first rendered frame | 342–833 ms (includes shader compile) | 342–833 ms |
+| Three.js render pass, steady state | **1.3–4.7 ms** | **0.9–5.4 ms** |
+| Three.js render pass, first frames | up to ~20–50 ms (shader warm-up) | up to ~20–50 ms (shader warm-up) |
+| draw calls | 5 overview / 6 with selection | 4 overview / 5 with selection |
+| edges on the GPU | 0 overview / 15 focus trails | 6,088 overview / 6,103 with selection |
+| mobile 390×844, `?quality=low` | ~9.5 ms (EMA, still settling; warm-up 46 ms) | 4.5 ms |
+| 2D fallback (Sigma) | 20–24 ms | 28–57 ms |
 
-The production build (`npm run build`) is 494 KB JS (127 KB gzip) + 18 KB CSS.
+The production build (`npm run build`) is 1,082 KB JS (273 KB gzip) + 18.7 KB
+CSS (4.2 KB gzip). Three.js accounts for most of the increase; the previous 2D
+bundle was 494 KB JS (127 KB gzip).
 
 **What could not be measured here:** presented frame rate. The browser window
 used by this automation setup is positioned off-screen (`screenX = -32000`), so
@@ -271,7 +284,7 @@ instead. Run the app in a foreground window and press `?perf=1` to see live FPS
 (the overlay reads from the `requestAnimationFrame` loop, not from Sigma's
 on-demand renderer).
 
-## Stage 4A — Galaxy theme
+## Stage 4A — Galaxy theme (2D fallback path)
 
 A long-exposure telescope view; presentation only. The graph is unchanged: both
 themes render the same coordinates and the same state.
@@ -316,7 +329,7 @@ hue bucket, with warm gold and dusty rose as minor accents (6–9 % each).
 Core-to-rim brightness ratio is 5.5:1; selection keeps it at 2.5:1 while dimming
 the field.
 
-## Stage 4B — Mono theme
+## Stage 4B — Mono theme (2D fallback path)
 
 A strict black-and-white scientific atlas; presentation only.
 
@@ -343,36 +356,140 @@ A strict black-and-white scientific atlas; presentation only.
 * Mobile: side index, readouts and cluster overlays are hidden, the panel becomes
   a 62 %-height bottom sheet, controls are 44 px tall, no horizontal scroll.
 
+## Stage 5 — 3D conversion
+
+The 2D map made a disk look like a drawing of a disk, not a place. Stage 5 keeps
+the same data, clusters and interactions and gives the map a third dimension.
+
+### Architecture
+
+* `web/src/graph/view.ts` defines one `GraphView` interface (`setFocus`,
+  `setSearch`, `setHiddenClusters`, `setTheme`, `flyTo`, `resetView`,
+  `getCameraState`, `graphToViewport`, stats …) and a factory. The factory picks
+  `ThreeRenderer` (Three.js) unless the URL says `?mode=2d` or the browser lacks
+  WebGL2, in which case it uses the existing Sigma `TopicRenderer`; a renderer
+  constructor failure also falls back to 2D.
+* `web/src/graph/threeRenderer.ts` (~1,000 lines) owns the scene, shaders,
+  labels, picking and camera. `main.ts` only talks to `GraphView`, so selection,
+  search, filters, URL state, theming, readouts and the details panel are shared
+  unchanged.
+* The Galaxy decoration canvas (stage 4A) is 2D-only: in 3D the sky is rendered
+  by a separate full-screen orthographic pass inside the scene, so DOM overlays
+  (`#decoration`, `#grid-overlay`) are hidden with `data-renderer="3d"`. The Mono
+  cluster overlay is reused and now projects 3D positions.
+* Theme switching in 3D rebuilds only visual materials/objects; the camera and
+  selection survive.
+
+### 3D layout (Python, precomputed)
+
+`sidera/graph/layout3d.py` implements a small deterministic 3D ForceAtlas2
+because the available ForceAtlas2 packages are GPL-licensed:
+
+* seeded cluster-anchor initialisation (cluster centres on a Fibonacci sphere,
+  members scattered around their anchor — keeps clusters separable and cuts
+  iterations);
+* degree+1 masses, inverse-distance repulsion evaluated exactly in 1,024-node
+  chunks, linear weighted attraction, gravity toward the origin;
+* deterministic cooling (geometric step clamp) instead of random jitter, then
+  centring and 95th-percentile radius normalisation (radius = 1);
+* 160 iterations, ~72 s for 4,168 nodes / 36,526 edges, same seed → same
+  coordinates. `tests/test_layout3d.py` pins determinism, finiteness,
+  normalisation and anchor behaviour.
+
+The graph schema is now `sidera.graph.v2` and nodes carry six values
+(`[name, count, x, y, z, cluster]`). The loader still accepts v1 payloads
+(5-element nodes, `z = 0`) for portability.
+
+The shared frontend disk transform (`diskLayout.ts`) maps the 3D layout onto the
+galaxy disk and now adds real thickness: a per-cluster bulge plus a thin
+core-to-rim vertical profile (half-thickness 0.06–0.21 world units) and grain,
+so the disk has parallax when orbited. Both themes use exactly these positions;
+depth is decorative like the arm placement.
+
+### Renderer
+
+* **Nodes** — billboarded point clouds with custom shaders, sized by repository
+  count, depth-aware alpha/size. Galaxy: crisp core + soft falloff + additive
+  glow layer; Mono: crisp disc + 1 px ring layer, no glow.
+* **Sky** — Galaxy: screen-space nebula shader (bright core, spiral haze, dust,
+  warm core), 1,500 background stars (650 in low quality), 190 dust sprites,
+  3 core glows. Mono: perspective 3D grid on the disk plane + thin horizon
+  frame, no decoration.
+* **Edges** — Galaxy shows none until a selection (as in 2D); a selection draws
+  15 quadratic-Bezier trails with a travelling pulse, merged into one
+  `LineSegments` draw. Mono keeps one overview edge in six (6,088) plus 15 focus
+  lines.
+* **Labels** — HTML overlay in `#three-labels`, projected per frame with a
+  greedy cell collision grid and a panel keep-out (side panel on desktop, bottom
+  sheet on mobile); max 18 labels overview / 10 focused.
+* **Camera** — `OrbitControls` (orbit, pan, dolly; damping); home position is a
+  28.7° elevation shot. `flyTo`/`resetView` tween the camera over ~850 ms
+  (0 ms under `prefers-reduced-motion`). Picking projects all nodes and chooses
+  the nearest node within a screen radius; click selects, double-click resets,
+  hover feeds the readout.
+* **URL camera** — `cam=theta,phi,distance,tx,ty,tz` using the
+  `THREE.Spherical` convention, rounded to 3 decimals. It is restored at boot
+  and on `hashchange`, and the current camera is written back after it settles
+  (450 ms throttle, suppressed for the first 1.2 s so boot settling does not
+  dirty the URL). A share replays the same viewpoint.
+* **Themes in 3D** — Galaxy keeps the long-exposure look (glow, dust, stars,
+  light trails); Mono keeps the strict B/W atlas (crisp nodes, hairline edges,
+  perspective grid, leader lines, micro type). Mono uses a full perspective
+  camera as well (user decision — no orthographic camera).
+
+### 3D verification (this pass)
+
+| Check | Result |
+| --- | --- |
+| Galaxy overview frame (1600×900) | mean luminance 17.0/255, p50 4.3, p90 41.3, p99 183 (2D reference: 17.5 / 10.3 / 14.7) |
+| Galaxy selection frame | mean 16.4, p90 38.0, 15 focus trails, panel open (2D reference: 15.3) |
+| Mono overview frame | mean 10.1, p90 41, 23 cluster labels (2D reference: 9.8) |
+| Mono selection frame | mean 9.0, p90 32, 19 cluster labels (2D reference: 6.0) |
+| Camera URL round-trip | `cam=0.775,2.377,1.94,0,0,0` restored exactly after reload |
+| Theme switch with selection | same camera share, same selected topic, same hidden clusters |
+| Cluster filter + `Show all` | hidden cluster removed 821 overview edges (6,088 → 5,267) and restored them |
+| `?mode=2d` | Sigma canvas returned, Galaxy decoration visible, 3D canvas removed |
+| Search → Enter → fly | selected `python`, 15 focus edges, camera target ≈ node, camera URL updated |
+| Escape | closes the panel even when the combobox kept focus |
+| Mobile 390×844 | no horizontal scroll (390 = 390), bottom-sheet panel, 3 labels max, cluster labels hidden |
+| Reduced motion | animation paths are disabled (code path; not measured) |
+
+Render cost is the reliable performance number here (see the performance table):
+the automation window is off-screen, so Chromium throttles
+`requestAnimationFrame` and presented FPS cannot be measured.
+
 ### Screenshots
 
 `docs/screenshots/` (captured from the running app at 1600×900 and 390×844):
 
 | File | What it shows |
 | --- | --- |
-| `galaxy-overview.png` | Galaxy overview: deep sky, bright core, spiral arms, dust lanes |
-| `galaxy-zoom.png` | Galaxy at ~3× zoom: larger stars, more labels, spikes visible |
-| `galaxy-selection.png` | Galaxy selection: dimmed field, light trails to 15 neighbours, panel |
-| `mono-overview.png` | Mono overview: grid, hairline edges, 23 cluster labels, side index, readouts |
-| `mono-zoom.png` | Mono at ~4× zoom: leader lines and labels only for visible clusters |
-| `mono-selection.png` | Mono selection: inverted node, sharp neighbour lines, panel |
-| `mono-large-text.png` | Mono with the larger-text option enabled |
-| `mobile-galaxy.png`, `mobile-mono-selection.png` | 390×844 mobile layout |
+| `galaxy-3d-overview.png` | 3D Galaxy overview: perspective disk, bright core, stars, dust |
+| `galaxy-3d-selection.png` | 3D Galaxy selection: dimmed field, 15 light trails, labels, panel |
+| `galaxy-3d-closeup.png` | 3D Galaxy after a search flight: close-up of the focused topic |
+| `mono-3d-overview.png` | 3D Mono overview: perspective grid, hairline edges, 23 cluster labels |
+| `mono-3d-selection.png` | 3D Mono selection: inverted node, focus lines, labels, panel |
+| `mono-3d-closeup.png` | 3D Mono after a search flight |
+| `mobile-galaxy-3d.png`, `mobile-mono-3d.png` | 390×844 3D mobile layout |
+| `galaxy-overview.png`, `galaxy-zoom.png`, `galaxy-selection.png` | 2D fallback Galaxy path |
+| `mono-overview.png`, `mono-zoom.png`, `mono-selection.png`, `mono-large-text.png`, `mobile-galaxy.png`, `mobile-mono-selection.png` | 2D fallback Mono path |
 
 ## Tests
 
 ```bash
-python -m pytest        # 72 tests: collector + graph pipeline
-cd web && npm test      # 15 tests: disk layout, spiral arms, theme rules, URL state, store
+python -m pytest        # 76 tests: collector + graph pipeline + 3D layout
+cd web && npm test      # 15 tests: 3D disk layout, theme rules, URL state (incl. camera), store
 cd web && npm run typecheck
 ```
 
 The Python tests cover range splitting, date slicing, dedupe by id, the resume
 journal, export ordering, retry/backoff, `incomplete_results` handling, request
-budgets, co-occurrence/Jaccard/pruning determinism, cluster detection and
-layout normalisation, and payload compactness. The web tests cover the
-deterministic disk layout, cluster cohesion, the spiral-arm placement, both
-themes' presentation rules (Mono selection inversion and edge visibility,
-Galaxy zero-edge strategy and dimming), URL parsing and the store.
+budgets, co-occurrence/Jaccard/pruning determinism, cluster detection, 3D layout
+determinism/normalisation/anchors, and payload compactness. The web tests cover
+the deterministic 3D disk transform (z thickness and grain), cluster cohesion,
+the spiral-arm placement, both themes' presentation rules (Mono selection
+inversion and edge visibility, Galaxy zero-edge strategy and dimming), URL
+parsing (including camera share validation) and the store.
 
 Fixtures are test-only; every number reported from a real run comes from GitHub.
 
@@ -408,7 +525,18 @@ whole population still takes thousands of pages.
   is real but partial; graph statistics will shift when the crawl is completed.
 * **Visual review by a sighted reviewer.** Screenshots are attached; they were
   checked programmatically (brightness/colour distribution, core-vs-rim
-  contrast, DOM measurements) but not judged aesthetically by a human in this
-  setup.
+  contrast, label counts, DOM measurements) and compared with the 2D reference
+  frames, but not judged aesthetically by a human in this setup. The first
+  close-up capture came out white (a compositor/screenshot race); it was
+  recaptured and the stable frame is the one committed.
 * **Presented frame rate**, because the automation browser window is off-screen
-  and throttles `requestAnimationFrame` (see the performance section).
+  and throttles `requestAnimationFrame` (see the performance section). The
+  steady-state render-pass cost, draw calls and edge counts are reported instead.
+* **A real mobile GPU / real touch gestures.** The 390×844 layout was exercised
+  through viewport emulation on the desktop GPU; pinch and momentum were not
+  physically tested.
+* **A browser without WebGL2.** The `?mode=2d` path was verified; the automatic
+  no-WebGL2 branch is covered by the same factory but was not run on an actual
+  legacy browser.
+* **Shader behaviour on low-end GPUs.** Adreno/Mali/Intel integrated GPUs were
+  not available; only ANGLE D3D11 on the AMD device listed above was measured.

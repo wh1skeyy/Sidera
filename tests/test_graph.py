@@ -254,9 +254,9 @@ class TestBuildAndExport:
         first = build_graph(self.config(tmp_path, payloads))
         second = build_graph(self.config(tmp_path, payloads))
         assert [
-            (node.name, node.count, node.x, node.y, node.cluster) for node in first.nodes
+            (node.name, node.count, node.x, node.y, node.z, node.cluster) for node in first.nodes
         ] == [
-            (node.name, node.count, node.x, node.y, node.cluster) for node in second.nodes
+            (node.name, node.count, node.x, node.y, node.z, node.cluster) for node in second.nodes
         ]
         assert [(e.source, e.target, e.weight, e.shared) for e in first.edges] == [
             (e.source, e.target, e.weight, e.shared) for e in second.edges
@@ -288,10 +288,10 @@ class TestBuildAndExport:
         assert graph_file.exists()
         payload = json.loads(graph_file.read_text(encoding="utf-8"))
 
-        assert payload["schema"] == "sidera.graph.v1"
+        assert payload["schema"] == "sidera.graph.v2"
         assert len(payload["nodes"]) == len(result.nodes)
         assert len(payload["edges"]) == len(result.edges)
-        assert all(len(node) == 5 for node in payload["nodes"])  # name, count, x, y, cluster
+        assert all(len(node) == 6 for node in payload["nodes"])  # name, count, x, y, z, cluster
         assert all(len(edge) == 4 for edge in payload["edges"])  # src, dst, weight, shared
         assert payload["meta"]["topics_kept"] == 12
         assert len(payload["clusters"]) == len(result.clusters)

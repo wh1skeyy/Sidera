@@ -16,6 +16,7 @@ export interface GraphMeta {
   clusters: number;
   layout: {
     algorithm: string;
+    dimensions?: number;
     seed: number;
     iterations: number;
     gravity: number;
@@ -37,8 +38,8 @@ export interface ClusterInfo {
   topics: string[];
 }
 
-/** `[name, repositoryCount, x, y, clusterId]` */
-export type NodeTuple = [string, number, number, number, number];
+/** `[name, repositoryCount, x, y, z, clusterId]` (stage 5); v1 files omit z. */
+export type NodeTuple = [string, number, number, number, number, number];
 /** `[sourceIndex, targetIndex, weight, sharedRepos]` */
 export type EdgeTuple = [number, number, number, number];
 
@@ -72,6 +73,8 @@ export interface Topic {
   count: number;
   x: number;
   y: number;
+  /** 3D depth from the stage-5 layout (0 for stage-2 payloads). */
+  z: number;
   cluster: number;
   /** Number of connections kept in the exported graph. */
   degree: number;

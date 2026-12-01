@@ -33,7 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Turn collected repositories into browser graph files: topic nodes, "
             "Jaccard-weighted co-occurrence edges, Louvain clusters and a seeded "
-            "ForceAtlas2 layout."
+            "3D ForceAtlas2 layout."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="examples:\n  python -m sidera.graph\n  python -m sidera.graph --min-topic-repos 8 --min-shared 3\n",
@@ -58,7 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--top-edges", type=int, default=15)
     parser.add_argument("--details-top-repos", type=int, default=10)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--layout-iterations", type=int, default=400)
+    parser.add_argument("--layout-iterations", type=int, default=160)
     parser.add_argument("--layout-gravity", type=float, default=1.0)
     parser.add_argument("--layout-scaling-ratio", type=float, default=2.0)
     parser.add_argument("--resolution", type=float, default=1.0)

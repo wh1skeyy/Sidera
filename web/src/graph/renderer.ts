@@ -2,14 +2,10 @@ import Sigma from "sigma";
 import type { CameraState } from "sigma/types";
 import type { GraphData } from "../data/types";
 import type { EdgeState, GraphState, NodeState, Theme } from "../themes/types";
+import type { GraphView, ViewCallbacks, ViewCameraState } from "./view";
 import { buildGraphology, type TopicGraph } from "./adapter";
 
-export interface RendererCallbacks {
-  onHover(topic: string | null): void;
-  onSelect(topic: string | null): void;
-  onCamera(state: CameraState): void;
-  onFrame?(): void;
-}
+export interface RendererCallbacks extends ViewCallbacks {}
 
 export interface FocusState {
   selected: string | null;
@@ -36,7 +32,8 @@ type SigmaLike = Sigma<never, never, never, NodeState, EdgeState, GraphState>;
  * Owns the Sigma instance. Everything theme-specific is read from Theme; this
  * class only knows about graph state, camera and events.
  */
-export class TopicRenderer {
+export class TopicRenderer implements GraphView {
+  readonly mode = "2d" as const;
   private renderStart = 0;
   private renderMs = 0;
 
@@ -46,6 +43,19 @@ export class TopicRenderer {
 
   getSigmaEdgeCount(): number {
     return this.graph?.size ?? 0;
+  }
+
+  getRenderedEdgeCount(): number {
+    return this.graph?.size ?? 0;
+  }
+
+  getStats(): { drawCalls: number; triangles: number; points: number } {
+    return { drawCalls: 0, triangles: 0, points: this.data.topics.length };
+  }
+
+  /** The 2D view does not support sharing the camera through the URL yet. */
+  setCameraShare(_share: [number, number, number, number, number, number] | null): void {
+    void _share;
   }
   readonly data: GraphData;
   private container: HTMLElement;
@@ -336,11 +346,13 @@ export class TopicRenderer {
     );
   }
 
-  getCameraState(): CameraState | null {
-    return this.sigma?.getCamera().getState() ?? null;
+  getCameraState(): ViewCameraState | null {
+    const state = this.sigma?.getCamera().getState();
+    return state ? { ratio: state.ratio } : null;
   }
 
-  graphToViewport(x: number, y: number): { x: number; y: number } | null {
+  graphToViewport(x: number, y: number, _z?: number): { x: number; y: number } | null {
+    void _z;
     return this.sigma?.graphToViewport({ x, y }) ?? null;
   }
 

@@ -8,7 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from .analysis import build_networkx, compute_layout, detect_clusters
+from .analysis import build_networkx, detect_clusters
+from .layout3d import forceatlas2_3d
 from .cooccurrence import (
     Edge,
     Node,
@@ -19,7 +20,7 @@ from .cooccurrence import (
     select_topics,
 )
 
-SCHEMA = "sidera.graph.v1"
+SCHEMA = "sidera.graph.v2"
 DETAILS_SCHEMA = "sidera.details.v1"
 
 
@@ -36,7 +37,7 @@ class BuildConfig:
     top_edges: int = 15
     details_top_repos: int = 10
     seed: int = 42
-    layout_iterations: int = 400
+    layout_iterations: int = 160
     layout_gravity: float = 1.0
     layout_scaling_ratio: float = 2.0
     resolution: float = 1.0
@@ -159,10 +160,12 @@ def build_graph(
     assignment = detect_clusters(graph, resolution=config.resolution, seed=config.seed)
 
     say(
-        f"ForceAtlas2 layout: {config.layout_iterations} iterations, seed {config.seed}"
+        f"ForceAtlas2 3D layout: {config.layout_iterations} iterations, seed {config.seed}"
     )
-    positions = compute_layout(
-        graph,
+    positions = forceatlas2_3d(
+        len(topics),
+        edges,
+        assignment,
         seed=config.seed,
         iterations=config.layout_iterations,
         gravity=config.layout_gravity,
@@ -176,6 +179,7 @@ def build_graph(
             count=node_counts[index],
             x=round(positions[index][0], 4),
             y=round(positions[index][1], 4),
+            z=round(positions[index][2], 4),
             cluster=int(assignment[index]),
             degree=degrees[index],
         )
@@ -199,7 +203,8 @@ def build_graph(
         "edges": len(edges),
         "clusters": len(clusters),
         "layout": {
-            "algorithm": "forceatlas2",
+            "algorithm": "forceatlas2-3d",
+            "dimensions": 3,
             "seed": config.seed,
             "iterations": config.layout_iterations,
             "gravity": config.layout_gravity,

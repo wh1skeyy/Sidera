@@ -24,8 +24,10 @@ function dataUrl(path: string): string {
   return new URL(`${CONFIG.dataBase}/${path}`, document.baseURI).toString();
 }
 
+const SUPPORTED_SCHEMAS = new Set(["sidera.graph.v2", "sidera.graph.v1"]);
+
 function assertPayload(payload: Partial<GraphPayload>): asserts payload is GraphPayload {
-  if (!payload || payload.schema !== "sidera.graph.v1") {
+  if (!payload?.schema || !SUPPORTED_SCHEMAS.has(payload.schema)) {
     throw new DataError(
       `Unsupported graph schema: ${String(payload?.schema ?? "missing")}. Rebuild with the latest stage-2 exporter.`,
     );
@@ -108,16 +110,13 @@ export async function loadGraph(): Promise<GraphData> {
   }
   assertPayload(payload);
 
-  const topics: Topic[] = payload.nodes.map(([name, count, x, y, cluster], index) => ({
-    index,
-    id: name,
-    name,
-    count,
-    x,
-    y,
-    cluster,
-    degree: 0,
-  }));
+  const topics: Topic[] = payload.nodes.map((tuple, index) => {
+    const [name, count, x, y] = tuple;
+    // v1 payloads have five elements; v2 appends z before the cluster id.
+    const z = tuple.length >= 6 ? tuple[4] : 0;
+    const cluster = tuple.length >= 6 ? tuple[5] : tuple[4];
+    return { index, id: name, name, count, x, y, z, cluster, degree: 0 };
+  });
 
   const { links, neighbors, maxDegree, maxWeight } = derive(topics, payload.edges, payload.meta);
 

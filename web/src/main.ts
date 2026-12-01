@@ -4,10 +4,10 @@ import "./styles/themes.css";
 import { CONFIG, type ThemeId } from "./config";
 import { DataError, loadDetails, loadGraph } from "./data/loader";
 import type { GraphData, Topic } from "./data/types";
-import { TopicRenderer } from "./graph/renderer";
+import { createGraphView, type GraphView } from "./graph/view";
 import { PerfMonitor, installPerfOverlay } from "./perf";
 import { Store, readStoredTextScale, readStoredTheme, storeTextScale, storeTheme } from "./state/store";
-import { readUrl, writeUrl } from "./state/url";
+import { readUrl, writeUrl, type CameraShare } from "./state/url";
 import { applyThemeCss, themeById } from "./themes";
 import { GalaxyDecoration } from "./themes/decoration";
 import { diskArmCount } from "./graph/diskLayout";
@@ -36,7 +36,7 @@ const perf = new PerfMonitor();
 const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 let data: GraphData | null = null;
-let renderer: TopicRenderer | null = null;
+let renderer: GraphView | null = null;
 let decoration: GalaxyDecoration | null = null;
 let clusterOverlay: ClusterOverlay | null = null;
 let search: SearchController | null = null;
@@ -44,6 +44,9 @@ let panel: Panel | null = null;
 let filters: ClusterFilters | null = null;
 let sideIndex: SideIndex | null = null;
 let readouts: Readouts | null = null;
+let pendingCamera: CameraShare | null = null;
+let cameraUrlTimer = 0;
+let cameraUrlReadyAt = Number.POSITIVE_INFINITY;
 let detailToken = 0;
 let loaded = false;
 
@@ -86,6 +89,7 @@ function showError(message: string): void {
 
 function boot(): void {
   const url = readUrl();
+  pendingCamera = url.camera;
   const initialTheme = url.theme ?? readStoredTheme() ?? "galaxy";
   const largerText = readStoredTextScale();
   store.set({ theme: initialTheme, largerText });
@@ -115,6 +119,9 @@ function boot(): void {
     if ((next.topic ?? null) !== store.get().selected) {
       selectTopic(next.topic, { reason: "url" });
     }
+    if (next.camera) {
+      renderer?.setCameraShare(next.camera);
+    }
   });
 
   void load();
@@ -139,7 +146,7 @@ async function load(): Promise<void> {
         selectTopic(url.topic, { reason: "url", fly: false });
       } else {
         toast(`Unknown topic in URL: ${url.topic}`, "error");
-        writeUrl(null, store.get().theme);
+        writeUrl(null, store.get().theme, cameraShare());
       }
     }
     announceData(graph);
@@ -203,12 +210,13 @@ function wireChrome(): void {
   document.addEventListener("keydown", (event) => {
     const target = event.target as HTMLElement | null;
     const typing = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
-    if (event.key === "Escape" && !typing) {
-      if (panel?.isOpen()) {
+    if (event.key === "Escape") {
+      // Escape closes the details panel even when the combobox kept focus after
+      // a pick; only the "clear search" fallback is suppressed while typing.
+      if (panel?.isOpen() || store.get().selected) {
+        event.preventDefault();
         selectTopic(null, { reason: "escape" });
-      } else if (store.get().selected) {
-        selectTopic(null, { reason: "escape" });
-      } else if (store.get().search.length > 0) {
+      } else if (!typing && store.get().search.length > 0) {
         search?.clear();
       }
     }
@@ -290,26 +298,38 @@ function setupApp(graph: GraphData): void {
     applyHidden,
   );
 
-  renderer = new TopicRenderer(
-    graph,
-    container,
-    theme,
-    {
-      onHover: (topic) => handleHover(topic),
-      onSelect: (topic) => selectTopic(topic, { reason: "graph" }),
-      onCamera: (state) => {
-        decoration?.invalidate();
-        clusterOverlay?.schedule();
-        readouts?.setCamera(state.ratio, store.get().selected);
-      },
-      onFrame: () => perf.frame(),
+  renderer = createGraphView(graph, container, theme, {
+    onHover: (topic) => handleHover(topic),
+    onSelect: (topic) => selectTopic(topic, { reason: "graph" }),
+    onCamera: (state) => {
+      decoration?.invalidate();
+      clusterOverlay?.schedule();
+      readouts?.setCamera(state.ratio, store.get().selected);
+      if (renderer?.mode !== "3d" || !state.share) {
+        return;
+      }
+      // Keep the address bar shareable without spamming history: throttle and
+      // skip the initial camera settling right after boot.
+      window.clearTimeout(cameraUrlTimer);
+      cameraUrlTimer = window.setTimeout(() => {
+        if (performance.now() < cameraUrlReadyAt) {
+          return;
+        }
+        writeUrl(store.get().selected, store.get().theme, cameraShare());
+      }, 450);
     },
-    { reducedMotion },
-  );
+    onFrame: () => perf.frame(),
+  }, { reducedMotion, quality: pickQuality() });
 
-  if (theme.decoration === "galaxy" && !new URLSearchParams(window.location.search).has("nodec")) {
+  if (renderer.mode === "2d" && theme.decoration === "galaxy" && !new URLSearchParams(window.location.search).has("nodec")) {
     ensureDecoration();
   }
+
+  if (pendingCamera) {
+    renderer.setCameraShare(pendingCamera);
+    pendingCamera = null;
+  }
+  cameraUrlReadyAt = performance.now() + 1200;
 
   clusterOverlay = new ClusterOverlay(
     element<SVGSVGElement>("leader-lines"),
@@ -334,11 +354,15 @@ function writeDiagnostics(): void {
   output.textContent = JSON.stringify({
     perf: perf.snapshot(),
     renderMs: renderer?.getRenderCostMs() ?? 0,
+    renderer: renderer?.mode ?? "none",
+    drawCalls: renderer?.getStats().drawCalls ?? 0,
+    triangles: renderer?.getStats().triangles ?? 0,
+    renderedEdges: renderer?.getRenderedEdgeCount() ?? 0,
     decorationMs: decoration?.getDrawCostMs() ?? 0,
-    sigmaEdges: renderer?.getSigmaEdgeCount() ?? 0,
     focusEdges: renderer?.getFocusEdges().length ?? 0,
     theme: store.get().theme,
     selected: store.get().selected,
+    cameraShare: cameraShare(),
     topics: graph?.topics.length ?? 0,
     edges: graph?.links.length ?? 0,
     clusters: graph?.clusters.length ?? 0,
@@ -423,6 +447,10 @@ function handleHover(topic: string | null): void {
   element<HTMLElement>("stage").classList.toggle("is-hovering", !!node);
 }
 
+function cameraShare(): CameraShare | null {
+  return renderer?.getCameraState()?.share ?? null;
+}
+
 function dataNote(graph: GraphData): string {
   const meta = graph.meta;
   const date = meta.data_date ? meta.data_date.slice(0, 10) : meta.generated_at.slice(0, 10);
@@ -440,7 +468,7 @@ function selectTopic(topic: string | null, options: { reason?: string; fly?: boo
     decoration?.setFocus(null, []);
     decoration?.setEdges([]);
     panel?.hide();
-    writeUrl(null, store.get().theme);
+    writeUrl(null, store.get().theme, cameraShare());
     readouts?.setCamera(renderer?.getCameraState()?.ratio ?? 1, null);
     return;
   }
@@ -461,7 +489,7 @@ function selectTopic(topic: string | null, options: { reason?: string; fly?: boo
   renderer?.setFocus(topic, focus);
   decoration?.setFocus(topic, [...focus]);
   decoration?.setEdges(renderer?.getFocusEdges() ?? []);
-  writeUrl(topic, store.get().theme);
+  writeUrl(topic, store.get().theme, cameraShare());
 
   const cluster = graph.clusterById.get(node.cluster);
   panel?.show({
@@ -513,13 +541,13 @@ function setTheme(id: ThemeId): void {
   storeTheme(id);
   applyTheme(id);
   setActiveThemeButton(id);
-  writeUrl(store.get().selected, id);
+  writeUrl(store.get().selected, id, cameraShare());
 
   if (!renderer) {
     return;
   }
   renderer.setTheme(themeById(id));
-  if (id === "galaxy") {
+  if (id === "galaxy" && renderer.mode === "2d") {
     ensureDecoration();
     decoration?.setFocus(store.get().selected, renderer.getFocusNodes());
     decoration?.setEdges(renderer.getFocusEdges());

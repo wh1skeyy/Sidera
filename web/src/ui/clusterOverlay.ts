@@ -1,5 +1,5 @@
 import type { ClusterInfo, GraphData } from "../data/types";
-import type { TopicRenderer } from "../graph/renderer";
+import type { GraphView } from "../graph/view";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MAX_LABELS = 24;
@@ -33,13 +33,13 @@ function overlaps(candidate: Box, boxes: Box[]): boolean {
 export class ClusterOverlay {
   private svg: SVGSVGElement;
   private layer: HTMLElement;
-  private renderer: TopicRenderer;
+  private renderer: GraphView;
   private data: GraphData;
   private clusters: ClusterInfo[];
   private visible = true;
   private pending = 0;
 
-  constructor(svg: SVGSVGElement, layer: HTMLElement, renderer: TopicRenderer, data: GraphData, clusters: ClusterInfo[]) {
+  constructor(svg: SVGSVGElement, layer: HTMLElement, renderer: GraphView, data: GraphData, clusters: ClusterInfo[]) {
     this.svg = svg;
     this.layer = layer;
     this.renderer = renderer;
@@ -75,21 +75,23 @@ export class ClusterOverlay {
     this.layer.replaceChildren();
   }
 
-  private clusterCentroid(cluster: ClusterInfo): { x: number; y: number } | null {
+  private clusterCentroid(cluster: ClusterInfo): { x: number; y: number; z: number } | null {
     let sx = 0;
     let sy = 0;
+    let sz = 0;
     let count = 0;
     for (const topic of this.data.topics) {
       if (topic.cluster === cluster.id) {
         sx += topic.x;
         sy += topic.y;
+        sz += topic.z;
         count += 1;
       }
     }
     if (count === 0) {
       return null;
     }
-    return { x: sx / count, y: sy / count };
+    return { x: sx / count, y: sy / count, z: sz / count };
   }
 
   update(): void {
@@ -119,7 +121,7 @@ export class ClusterOverlay {
       if (!centroid) {
         continue;
       }
-      const point = this.renderer.graphToViewport(centroid.x, centroid.y);
+      const point = this.renderer.graphToViewport(centroid.x, centroid.y, centroid.z);
       if (!point) {
         continue;
       }
@@ -130,8 +132,9 @@ export class ClusterOverlay {
       // Placement: push the label away from the disk centre. Clusters packed
       // into the bright core get their labels on a wider inner ring, so the
       // core stays uncluttered and the leader lines read as an atlas index.
-      const centreX = size.width / 2;
-      const centreY = size.height / 2;
+      const origin = this.renderer.graphToViewport(0, 0, 0);
+      const centreX = origin?.x ?? size.width / 2;
+      const centreY = origin?.y ?? size.height / 2;
       const dx = point.x - centreX;
       const dy = point.y - centreY;
       const length = Math.hypot(dx, dy) || 1;

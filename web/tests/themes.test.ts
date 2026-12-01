@@ -127,6 +127,7 @@ describe("decorative disk spiral", () => {
       Array.from({ length: 12 }, (_, member) => ({
         x: Math.cos(member) * (0.05 + member * 0.01),
         y: Math.sin(member) * (0.05 + member * 0.01),
+        z: Math.sin(member * 1.7) * 0.04,
         cluster: cluster.id,
       })),
     );

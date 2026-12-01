@@ -46,6 +46,7 @@ class Node:
     count: int
     x: float
     y: float
+    z: float
     cluster: int
     degree: int
 

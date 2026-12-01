@@ -24,7 +24,7 @@ def _write_json(path: Path, payload: Any) -> int:
 def graph_payload(result: BuildResult) -> dict[str, Any]:
     """The main graph file.
 
-    Nodes are arrays ``[name, count, x, y, cluster]``; edges are arrays
+    Nodes are arrays ``[name, count, x, y, z, cluster]``; edges are arrays
     ``[sourceIndex, targetIndex, weight, shared]``.  Array form keeps the
     payload compact and is trivial to expand in the browser.
     """
@@ -41,7 +41,7 @@ def graph_payload(result: BuildResult) -> dict[str, Any]:
             for cluster in result.clusters
         ],
         "nodes": [
-            [node.name, node.count, node.x, node.y, node.cluster]
+            [node.name, node.count, node.x, node.y, node.z, node.cluster]
             for node in result.nodes
         ],
         "edges": [

@@ -11,7 +11,6 @@
  * mistaken for topics.
  */
 
-import type { CameraState } from "sigma/types";
 
 export interface DecorationNode {
   id: string;
@@ -29,7 +28,7 @@ export interface DecorationEdge {
 export interface DecorationHost {
   project(x: number, y: number): { x: number; y: number } | null;
   viewport(): { width: number; height: number };
-  camera(): CameraState | null;
+  camera(): { ratio: number } | null;
   reducedMotion(): boolean;
 }
 

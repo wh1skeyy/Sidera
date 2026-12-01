@@ -1,20 +1,21 @@
 /**
- * Theme-independent layout transform (stage 4A).
+ * Theme-independent 3D layout transform (stage 5).
  *
- * Stage 2 produces a ForceAtlas2 layout that reflects topic co-occurrence.
- * Both visual themes then render this transform's output, so switching themes
- * never moves a node: clusters are placed on a three-to-seven-arm spiral disk
- * (dense core, arms thinning outwards) and each cluster's members keep their
- * FA2 relative arrangement, scaled into a compact blob around the cluster
- * centre.
+ * Stage 2 produces a 3D ForceAtlas2 layout that reflects topic co-occurrence.
+ * Both visual themes render this transform's output, so switching themes never
+ * moves a node: clusters are placed on a three-to-seven-arm spiral disk with a
+ * real vertical thickness (dense, thicker core; thin outer arms) and each
+ * cluster's members keep their FA2 3D relative arrangement, scaled into a
+ * compact ellipsoid around the cluster centre.
  *
- * The placement is purely decorative: angle and distance do NOT encode any
- * measurement. That is why the UI says so explicitly.
+ * The placement is purely decorative: angle, distance and depth do NOT encode
+ * any measurement. That is why the UI says so explicitly.
  */
 
 export interface DiskMeasureNode {
   x: number;
   y: number;
+  z: number;
   cluster: number;
 }
 
@@ -30,6 +31,7 @@ const BLOB_MIN = 0.02;
 const BLOB_MAX = 0.22;
 const TANGENTIAL_STRETCH = 1.28;
 const RADIAL_STRETCH = 0.82;
+const VERTICAL_STRETCH = 0.62;
 
 /** Deterministic [0, 1) hash: same values on every build and in every browser. */
 /** Arm count for the decorative spiral disk; shared by layout and galaxy dust lanes. */
@@ -48,9 +50,6 @@ export function hashUnit(value: number): number {
 interface ClusterBlob {
   id: number;
   members: number[];
-  centreX: number;
-  centreY: number;
-  angle: number;
   coreRadius: number;
 }
 
@@ -99,15 +98,18 @@ export function applyDiskLayout(nodes: DiskMeasureNode[], clusters: DiskMeasureC
     const arm = rank % arms;
     const angle = (arm / arms) * Math.PI * 2 + radius * TWIST + (specks - 0.5) * 0.22;
 
-    // Local arrangement: FA2 relative offsets, re-centred and scaled to a blob.
+    // Local 3D arrangement: FA2 relative offsets, re-centred and scaled.
     let centreX = 0;
     let centreY = 0;
+    let centreZ = 0;
     for (const member of members) {
       centreX += nodes[member].x;
       centreY += nodes[member].y;
+      centreZ += nodes[member].z;
     }
     centreX /= members.length;
     centreY /= members.length;
+    centreZ /= members.length;
 
     let extent = 0;
     for (const member of members) {
@@ -120,38 +122,36 @@ export function applyDiskLayout(nodes: DiskMeasureNode[], clusters: DiskMeasureC
     const coreRadius = BLOB_MIN + (BLOB_MAX - BLOB_MIN) * Math.sqrt(share);
     const scale = extent > 1e-9 ? coreRadius / extent : 0;
 
-    // Rotate so a blob's long axis follows its arm, then stretch.
+    // Rotation so a blob's long axis follows its arm, then stretch.
     const rotation = angle + Math.PI / 2;
     const cos = Math.cos(rotation);
     const sin = Math.sin(rotation);
     const offsetX = Math.cos(angle) * radius;
     const offsetY = Math.sin(angle) * radius;
 
-    blobs.push({
-      id: cluster.id,
-      members,
-      centreX,
-      centreY,
-      angle,
-      coreRadius,
-    });
+    // Disk thickness: the core is a thick bulge, the rim is a thin sheet.
+    const halfThickness = (0.06 + 0.15 * (1 - radius)) * (0.7 + 0.6 * jitter);
+    const bulgeZ = (hashUnit(cluster.id * 977 + 31) - 0.5) * 2 * halfThickness;
+
+    blobs.push({ id: cluster.id, members, coreRadius });
 
     for (const member of members) {
       const dx = (nodes[member].x - centreX) * scale;
       const dy = (nodes[member].y - centreY) * scale;
-      // Stretch along the local x axis (tangential after rotation), squash
-      // radially. Keeps cluster members together while reading as an arm.
+      const dz = (nodes[member].z - centreZ) * scale;
       const stretchedX = dx * TANGENTIAL_STRETCH;
       const stretchedY = dy * RADIAL_STRETCH;
       const rotatedX = stretchedX * cos - stretchedY * sin;
       const rotatedY = stretchedX * sin + stretchedY * cos;
+      const grain = (hashUnit(member * 7919 + cluster.id * 131) - 0.5) * halfThickness * 0.5;
       nodes[member].x = offsetX + rotatedX;
       nodes[member].y = offsetY + rotatedY;
+      nodes[member].z = bulgeZ + dz * VERTICAL_STRETCH + grain;
     }
   }
 
   // Single-member clusters would all sit exactly on their centre; give them a
-  // deterministic little kick so they do not z-fight.
+  // deterministic little kick in 3D so they do not z-fight.
   for (const blob of blobs) {
     if (blob.members.length === 1) {
       const node = nodes[blob.members[0]];
@@ -159,6 +159,7 @@ export function applyDiskLayout(nodes: DiskMeasureNode[], clusters: DiskMeasureC
       const distance = blob.coreRadius * (0.35 + hashUnit(blob.id * 61 + 5) * 0.5);
       node.x += Math.cos(direction) * distance;
       node.y += Math.sin(direction) * distance;
+      node.z += (hashUnit(blob.id * 131 + 11) - 0.5) * distance;
     }
   }
 }

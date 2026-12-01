@@ -3,14 +3,14 @@ import { applyDiskLayout, hashUnit } from "../src/graph/diskLayout";
 import { readUrl } from "../src/state/url";
 import { Store } from "../src/state/store";
 
-function makeNodes(clusterSizes: number[]): { x: number; y: number; cluster: number }[] {
-  const nodes: { x: number; y: number; cluster: number }[] = [];
+function makeNodes(clusterSizes: number[]): { x: number; y: number; z: number; cluster: number }[] {
+  const nodes: { x: number; y: number; z: number; cluster: number }[] = [];
   let cluster = 0;
   for (const size of clusterSizes) {
     for (let index = 0; index < size; index += 1) {
       // A tiny local ring, so members have a non-zero spread.
       const angle = (index / Math.max(1, size)) * Math.PI * 2;
-      nodes.push({ x: Math.cos(angle) * (0.2 + index * 0.01), y: Math.sin(angle) * (0.2 + index * 0.01), cluster });
+      nodes.push({ x: Math.cos(angle) * (0.2 + index * 0.01), y: Math.sin(angle) * (0.2 + index * 0.01), z: Math.sin(angle * 2) * 0.05, cluster });
     }
     cluster += 1;
   }
@@ -67,10 +67,11 @@ describe("disk layout", () => {
 
   it("handles empty and single-node input", () => {
     expect(() => applyDiskLayout([], [])).not.toThrow();
-    const nodes = [{ x: 1, y: 2, cluster: 0 }];
+    const nodes = [{ x: 1, y: 2, z: 0.3, cluster: 0 }];
     applyDiskLayout(nodes, [{ id: 0 }]);
     expect(Number.isFinite(nodes[0].x)).toBe(true);
     expect(Number.isFinite(nodes[0].y)).toBe(true);
+    expect(Number.isFinite(nodes[0].z)).toBe(true);
   });
 
   it("hashUnit is stable", () => {
@@ -81,10 +82,13 @@ describe("disk layout", () => {
 
 describe("url state", () => {
   it("reads topic and theme from the hash", () => {
-    expect(readUrl("http://localhost/#topic=python&theme=mono")).toEqual({ topic: "python", theme: "mono" });
-    expect(readUrl("http://localhost/")).toEqual({ topic: null, theme: null });
-    expect(readUrl("http://localhost/#topic=rust&theme=nope")).toEqual({ topic: "rust", theme: null });
-    expect(readUrl("http://localhost/#topic=&theme=galaxy")).toEqual({ topic: null, theme: "galaxy" });
+    expect(readUrl("http://localhost/#topic=python&theme=mono")).toEqual({ topic: "python", theme: "mono", camera: null });
+    expect(readUrl("http://localhost/")).toEqual({ topic: null, theme: null, camera: null });
+    expect(readUrl("http://localhost/#topic=rust&theme=nope")).toEqual({ topic: "rust", theme: null, camera: null });
+    expect(readUrl("http://localhost/#topic=&theme=galaxy")).toEqual({ topic: null, theme: "galaxy", camera: null });
+    expect(readUrl("http://localhost/#topic=rust&theme=mono&cam=1.2,0.9,2.4,0,0,0").camera).toEqual([1.2, 0.9, 2.4, 0, 0, 0]);
+    expect(readUrl("http://localhost/#topic=rust&theme=mono&cam=bad").camera).toBe(null);
+    expect(readUrl("http://localhost/#topic=rust&theme=mono&cam=1,2,0,0,0,0").camera).toBe(null);
   });
 });
 
