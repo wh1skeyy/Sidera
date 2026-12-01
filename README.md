@@ -12,8 +12,8 @@ them with Sigma.js (WebGL) and Graphology.
 | 1 | Python data collection (repositories → JSONL) | ✅ implemented, tested, run on real data |
 | 2 | Graph processing (topics, edges, clusters, layout) | ✅ implemented, tested, built from the real crawl |
 | 3 | Shared frontend (Sigma.js, interactions, state) | ✅ implemented, built, exercised in a browser |
-| 4A | Galaxy theme | in progress |
-| 4B | Mono theme | in progress |
+| 4A | Galaxy theme | ✅ implemented, refined, screenshots |
+| 4B | Mono theme | ✅ implemented, refined, screenshots |
 
 ## Repository layout
 
@@ -255,10 +255,10 @@ Test device: **Opera 132 (Chromium 148 engine), Windows, 1600×900, 6 CPU cores,
 
 | Metric | Galaxy | Mono |
 | --- | --- | --- |
-| graph payload load (dev server, warm) | 495–849 ms | 637 ms |
-| time to first rendered frame | 413–678 ms | 522 ms |
-| Sigma render pass (after edge strategy) | 23.6 ms | 38.7 ms |
-| decoration canvas draw pass | 2.3–3.7 ms | — (not used) |
+| graph payload load (dev server, warm) | 419–447 ms | 447–647 ms |
+| time to first rendered frame | 342–370 ms | 370–536 ms |
+| Sigma render pass | 20–24 ms | 28–57 ms (shader warm-up included; 36 ms typical with a selection) |
+| decoration canvas draw pass | 3.0–3.8 ms | — (not used) |
 | edges handed to Sigma | 0 (selection trails drawn by the decoration layer) | 6,088 overview edges + up to 15 on-demand focus edges |
 
 The production build (`npm run build`) is 494 KB JS (127 KB gzip) + 18 KB CSS.
@@ -271,16 +271,89 @@ instead. Run the app in a foreground window and press `?perf=1` to see live FPS
 (the overlay reads from the `requestAnimationFrame` loop, not from Sigma's
 on-demand renderer).
 
+## Stage 4A — Galaxy theme
+
+A long-exposure telescope view; presentation only. The graph is unchanged: both
+themes render the same coordinates and the same state.
+
+* **Sky** — a WebGL2 decoration canvas above Sigma draws a deep near-black
+  background: dense bright core, spiral disk, aligned dust lanes, restrained
+  blue-white / warm gold / dusty rose nebulae, a vignette and a whisper of grain
+  (custom shaders in `web/src/themes/decoration.ts`).
+* **Stars** — each topic is a small Sigma circle (soft tint) plus a shader glow
+  halo scaled by repository count. The 1,500 decorative background stars live on
+  a separate layer with `pointer-events: none`, so they can never be clicked and
+  are visually distinct (no labels, no halos, no selection).
+* **Disk layout** — `web/src/graph/diskLayout.ts` is computed once at load and
+  used by both themes: 31 clusters sit on a four-arm logarithmic spiral, dense
+  core to thin rim, members keeping their ForceAtlas2 relative arrangement. Arm
+  index and radius are decorative; the UI states that placement does not encode
+  a measurement.
+* **Edges** — hidden by default (Sigma receives **zero** edges). Selecting a
+  topic draws 15 thin curved light trails with a gentle pulse on the decoration
+  layer, then fades the rest of the field.
+* **Quality** — `?quality=low` halves star count, skips the halo spike detail
+  and drops DPR; small coarse-pointer screens pick it automatically.
+* **Motion** — camera flights ~850 ms, very subtle twinkle, all disabled under
+  `prefers-reduced-motion`.
+
+### Critique and refinements (this pass)
+
+The theme was rendered to images and measured, not eyeballed in this automation
+setup, so the critique below is quantitative:
+
+| Finding (measured) | Refinement |
+| --- | --- |
+| Disk arms and shader dust lanes used different arm counts (layout 4, shader 3) — the lanes cut across clusters | One shared `diskArmCount()`; lanes now follow the same logarithmic spiral (`angle * arms - radius * twist * arms`) |
+| Remote small viewports packed 4,168 halos into 390×844: mean background brightness 46/255, 66 % of pixels above 12 | Area-aware halo attenuation plus skipping tiny halos on small screens → mean 22/255, 25 % above 12 |
+| Bright stars looked like plain dots at zoom | Added faint four-point diffraction spikes on the largest topics only |
+| Sky edges could band on cheap panels | Vignette + tonal grain in the background shader |
+| A resize race could stretch halos into a bright wash | Decoration backing store now re-checks against the live viewport every frame |
+| Overview showed 6 cluster labels out of 31 (mono overlay) | Radial label ring spreads inner clusters outward → 23 labels, 0 overlaps |
+
+Colour stayed restrained: 69 % of coloured pixels fall in a single blue-white
+hue bucket, with warm gold and dusty rose as minor accents (6–9 % each).
+Core-to-rim brightness ratio is 5.5:1; selection keeps it at 2.5:1 while dimming
+the field.
+
+## Stage 4B — Mono theme
+
+A strict black-and-white scientific atlas; presentation only.
+
+* Pure `#000` stage, 1 px inset frame, thin 5.5 rem grid (CSS, not canvas).
+* Small crisp circular nodes (1.4–6.2 px) with a real 1 px hairline border
+  (`@sigma/node-border` in `pixels` mode); no glow, no gradients, no rounded
+  cards.
+* Hairline grayscale edges, one overview edge in six, plus the focused topic's
+  15 sharp straight lines.
+* Micro typography (measured in the DOM): 9 px / 0.14 em uppercase for readouts,
+  panel eyebrows, stats, chips, HUD note; 10 px side-index rows. Real values only
+  — `Topic 0011 / Cluster 01`, repo counts, connection counts, Jaccard
+  percentages, cursor coordinates, camera ratio. Metadata never exceeds 11 px;
+  body copy, buttons and the panel stay readable.
+* Clusters are distinguished by thin labels + leader lines + whitespace, never
+  colour: 23 labels with leader lines at overview zoom, kept clear of the side
+  index, readouts, filters and panel (0 measured overlaps).
+* Selection inverts the node: black fill, white ring, inverted label background;
+  neighbours keep sharp white lines, everything else dims (mean frame brightness
+  9.9 → 6.2; 83 % of pixels near-black).
+* Corner readouts, narrow side index with whitespace, short 240–360 ms camera
+  moves, reduced-motion support, and a larger-text mode that scales body copy
+  (17 px related-topic buttons) while metadata stays micro (9 px).
+* Mobile: side index, readouts and cluster overlays are hidden, the panel becomes
+  a 62 %-height bottom sheet, controls are 44 px tall, no horizontal scroll.
+
 ### Screenshots
 
 `docs/screenshots/` (captured from the running app at 1600×900 and 390×844):
 
 | File | What it shows |
 | --- | --- |
-| `galaxy-overview.png` | Galaxy overview: deep sky, bright core, spiral arrangement, star topics |
-| `galaxy-zoom.png` | Galaxy at ~3× zoom: more labels, larger stars |
-| `galaxy-selection.png` | Galaxy selection: dimmed field, light trails to 15 neighbours, details panel |
-| `mono-overview.png` | Mono overview: grid, hairline edges, side index, corner readouts |
+| `galaxy-overview.png` | Galaxy overview: deep sky, bright core, spiral arms, dust lanes |
+| `galaxy-zoom.png` | Galaxy at ~3× zoom: larger stars, more labels, spikes visible |
+| `galaxy-selection.png` | Galaxy selection: dimmed field, light trails to 15 neighbours, panel |
+| `mono-overview.png` | Mono overview: grid, hairline edges, 23 cluster labels, side index, readouts |
+| `mono-zoom.png` | Mono at ~4× zoom: leader lines and labels only for visible clusters |
 | `mono-selection.png` | Mono selection: inverted node, sharp neighbour lines, panel |
 | `mono-large-text.png` | Mono with the larger-text option enabled |
 | `mobile-galaxy.png`, `mobile-mono-selection.png` | 390×844 mobile layout |
@@ -289,7 +362,7 @@ on-demand renderer).
 
 ```bash
 python -m pytest        # 72 tests: collector + graph pipeline
-cd web && npm test      # 6 tests: disk layout, URL state, store
+cd web && npm test      # 15 tests: disk layout, spiral arms, theme rules, URL state, store
 cd web && npm run typecheck
 ```
 
@@ -297,7 +370,9 @@ The Python tests cover range splitting, date slicing, dedupe by id, the resume
 journal, export ordering, retry/backoff, `incomplete_results` handling, request
 budgets, co-occurrence/Jaccard/pruning determinism, cluster detection and
 layout normalisation, and payload compactness. The web tests cover the
-deterministic disk layout, cluster cohesion, URL parsing and the store.
+deterministic disk layout, cluster cohesion, the spiral-arm placement, both
+themes' presentation rules (Mono selection inversion and edge visibility,
+Galaxy zero-edge strategy and dimming), URL parsing and the store.
 
 Fixtures are test-only; every number reported from a real run comes from GitHub.
 

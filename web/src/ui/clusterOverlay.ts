@@ -2,7 +2,7 @@ import type { ClusterInfo, GraphData } from "../data/types";
 import type { TopicRenderer } from "../graph/renderer";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const MAX_LABELS = 18;
+const MAX_LABELS = 24;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -106,7 +106,7 @@ export class ClusterOverlay {
     this.svg.replaceChildren();
     this.layer.replaceChildren();
 
-    const boxes: Box[] = [];
+    const boxes: Box[] = this.uiKeepOuts(size);
     let drawn = 0;
     for (const cluster of this.clusters) {
       if (drawn >= MAX_LABELS) {
@@ -127,14 +127,16 @@ export class ClusterOverlay {
       if (point.x < -margin || point.y < -margin || point.x > size.width + margin || point.y > size.height + margin) {
         continue;
       }
-      // Placement: push the label away from the disk centre, then nudge it so
-      // the leader line stays short and readable.
+      // Placement: push the label away from the disk centre. Clusters packed
+      // into the bright core get their labels on a wider inner ring, so the
+      // core stays uncluttered and the leader lines read as an atlas index.
       const centreX = size.width / 2;
       const centreY = size.height / 2;
       const dx = point.x - centreX;
       const dy = point.y - centreY;
       const length = Math.hypot(dx, dy) || 1;
-      const offset = 22 + Math.min(52, length * 0.12);
+      const ring = Math.min(size.width, size.height) * 0.33;
+      const offset = Math.max(length + 26, Math.min(ring, length + 150)) - length;
       const labelX = clamp(point.x + (dx / length) * offset, 8, size.width - 8);
       const labelY = clamp(point.y + (dy / length) * offset, 18, size.height - 18);
 
@@ -172,6 +174,29 @@ export class ClusterOverlay {
       this.layer.append(label);
       drawn += 1;
     }
+  }
+
+  /** Screen-space boxes the labels must not cover: index, readouts, filters, panel. */
+  private uiKeepOuts(size: { width: number; height: number }): Box[] {
+    const origin = this.svg.getBoundingClientRect();
+    const boxes: Box[] = [];
+    for (const id of ["side-index", "readout-cursor", "readout-camera", "readout-corner", "filters", "hud-note", "panel"]) {
+      const element = document.getElementById(id);
+      if (!element || element.offsetWidth === 0 || element.offsetHeight === 0) {
+        continue;
+      }
+      const rect = element.getBoundingClientRect();
+      boxes.push({
+        left: rect.left - origin.left,
+        top: rect.top - origin.top,
+        right: rect.left - origin.left + rect.width,
+        bottom: rect.top - origin.top + rect.height,
+      });
+    }
+    // Keep the outer 10px for the page frame.
+    boxes.push({ left: -1, top: -1, right: 10, bottom: size.height + 1 });
+    boxes.push({ left: size.width - 10, top: -1, right: size.width + 1, bottom: size.height + 1 });
+    return boxes;
   }
 
   destroy(): void {

@@ -10,6 +10,7 @@ import { Store, readStoredTextScale, readStoredTheme, storeTextScale, storeTheme
 import { readUrl, writeUrl } from "./state/url";
 import { applyThemeCss, themeById } from "./themes";
 import { GalaxyDecoration } from "./themes/decoration";
+import { diskArmCount } from "./graph/diskLayout";
 import { galaxyColor } from "./themes/galaxy";
 import { ClusterOverlay } from "./ui/clusterOverlay";
 import { ClusterFilters } from "./ui/filters";
@@ -386,7 +387,7 @@ function ensureDecoration(): void {
           cluster: topic.cluster,
           share: Math.sqrt(topic.count / Math.max(1, data!.maxCount)),
         })),
-        { quality: pickQuality(), palette: galaxyColor },
+        { quality: pickQuality(), palette: galaxyColor, arms: diskArmCount(data.clusterById.size) },
       );
     } catch (error) {
       console.warn("[sidera] decoration disabled", error);

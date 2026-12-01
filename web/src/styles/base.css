@@ -913,6 +913,13 @@ a:hover {
     font-size: 8px;
   }
 
+  /* Cluster map decorations would collide with the bottom sheet and the
+     filter rail on a phone; the chips and side index carry that job there. */
+  .cluster-labels,
+  .leader-lines {
+    display: none !important;
+  }
+
   .side-index,
   .readouts {
     display: none !important;

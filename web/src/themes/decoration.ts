@@ -36,6 +36,8 @@ export interface DecorationHost {
 export interface DecorationOptions {
   quality: "high" | "low";
   palette: (cluster: number) => string;
+  /** Spiral arm count of the decorative disk; lanes follow it exactly. */
+  arms: number;
 }
 
 const STAR_VERTEX = `#version 300 es
@@ -78,11 +80,35 @@ void main() {
   outColor = vec4(v_color * alpha * twinkle, alpha * twinkle);
 }`;
 
+const GLOW_VERTEX = `#version 300 es
+in vec2 a_pos;
+in float a_size;
+in float a_alpha;
+in float a_spike;
+in vec3 a_color;
+in float a_phase;
+uniform vec2 u_res;
+out vec3 v_color;
+out float v_alpha;
+out float v_phase;
+out float v_spike;
+void main() {
+  vec2 clip = a_pos / u_res * 2.0 - 1.0;
+  clip.y = -clip.y;
+  gl_Position = vec4(clip, 0.0, 1.0);
+  gl_PointSize = a_size;
+  v_color = a_color;
+  v_alpha = a_alpha;
+  v_phase = a_phase;
+  v_spike = a_spike;
+}`;
+
 const GLOW_FRAGMENT = `#version 300 es
 precision highp float;
 in vec3 v_color;
 in float v_alpha;
 in float v_phase;
+in float v_spike;
 uniform float u_time;
 uniform float u_twinkle;
 out vec4 outColor;
@@ -93,7 +119,11 @@ void main() {
   float halo = exp(-3.6 * d * d);
   float core = smoothstep(0.55, 0.0, d);
   float pulse = u_twinkle * 0.12 * sin(u_time * 0.8 + v_phase);
-  float alpha = v_alpha * (halo * 0.85 + core * 0.9 + pulse);
+  // Faint diffraction spikes on the brightest topics: a long-exposure tell.
+  float alongX = pow(max(0.0, 1.0 - abs(p.x) * 11.0), 5.0) * smoothstep(1.0, 0.0, abs(p.y));
+  float alongY = pow(max(0.0, 1.0 - abs(p.y) * 11.0), 5.0) * smoothstep(1.0, 0.0, abs(p.x));
+  float spike = (alongX + alongY) * v_spike;
+  float alpha = v_alpha * (halo * 0.85 + core * 0.9 + pulse) + spike * v_alpha * 0.55;
   outColor = vec4(v_color * alpha, alpha);
 }`;
 
@@ -112,6 +142,8 @@ in vec2 v_screen;
 uniform mat3 u_inv;
 uniform float u_time;
 uniform float u_quality;
+uniform float u_arms;
+uniform float u_twist;
 out vec4 outColor;
 
 float hash(vec2 p) {
@@ -144,9 +176,10 @@ void main() {
   float core = smoothstep(0.42, 0.0, radius);
   float disk = smoothstep(1.25, 0.1, radius);
 
-  // Spiral dust lanes: darker rifts along the arms. Purely decorative.
-  float spiral = sin(angle * 3.0 - log(max(radius, 0.02)) * 6.4 + 1.1);
-  float lanes = smoothstep(0.42, 0.0, abs(spiral)) * disk * smoothstep(0.05, 0.22, radius);
+  // Spiral dust lanes aligned with the decorative disk arms: along an arm the
+  // argument is constant, so the lanes trace the same logarithmic spiral.
+  float spiral = sin(angle * u_arms - radius * u_twist * u_arms + 0.35);
+  float lanes = smoothstep(0.5, 0.0, abs(spiral)) * disk * smoothstep(0.05, 0.2, radius);
 
   // Nebula clouds: restrained blue-white, warm gold and dusty rose.
   float n1 = fbm(graph * 3.1 + vec2(2.7, 1.3));
@@ -163,7 +196,10 @@ void main() {
   color += gold * warm * 0.11;
   color += rose * pow(cloud * warm, 1.4) * 0.16;
   color += vec3(0.82, 0.88, 1.0) * core * 0.12;
-  color *= 1.0 - lanes * 0.7;
+  color *= 1.0 - lanes * 0.62;
+  // Telescope vignette + a whisper of grain so the dark does not band.
+  color *= smoothstep(1.45, 0.42, radius) * 0.85 + 0.15;
+  color += vec3(hash(v_screen * 0.71 + 3.1) * 0.008);
 
   float alpha = clamp(dot(color, vec3(0.6, 0.8, 0.9)) * 2.4, 0.0, 0.85);
   if (u_quality < 0.5) {
@@ -336,7 +372,7 @@ export class GalaxyDecoration {
     }
     this.backgroundProgram = program(gl, BACKGROUND_VERTEX, BACKGROUND_FRAGMENT);
     this.starProgram = program(gl, STAR_VERTEX, STAR_FRAGMENT);
-    this.glowProgram = program(gl, STAR_VERTEX, GLOW_FRAGMENT);
+    this.glowProgram = program(gl, GLOW_VERTEX, GLOW_FRAGMENT);
     this.trailProgram = program(gl, TRAIL_VERTEX, TRAIL_FRAGMENT);
 
     this.quadBuffer = gl.createBuffer();
@@ -450,6 +486,12 @@ export class GalaxyDecoration {
     if (viewport.width === 0 || viewport.height === 0) {
       return;
     }
+    // Keep the backing store in step with the viewport even if a resize event
+    // and a draw land in an unlucky order (otherwise glows get stretched).
+    const expected = Math.max(1, Math.floor(viewport.width * (this.lowQuality ? 1 : Math.min(window.devicePixelRatio || 1, 2))));
+    if (Math.abs(this.canvas.width - expected) > 1) {
+      this.resize();
+    }
     const ratio = this.canvas.width / Math.max(1, viewport.width);
     const time = (timestamp - this.startedAt) / 1000;
     const twinkle = this.host.reducedMotion() ? 0 : 1;
@@ -495,6 +537,8 @@ export class GalaxyDecoration {
     gl.uniform2f(gl.getUniformLocation(prog, "u_res"), this.canvas.width, this.canvas.height);
     gl.uniform1f(gl.getUniformLocation(prog, "u_time"), time);
     gl.uniform1f(gl.getUniformLocation(prog, "u_quality"), this.lowQuality ? 0 : 1);
+    gl.uniform1f(gl.getUniformLocation(prog, "u_arms"), this.options.arms);
+    gl.uniform1f(gl.getUniformLocation(prog, "u_twist"), 2.9);
 
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
     const location = gl.getAttribLocation(prog, "a_clip");
@@ -567,7 +611,7 @@ export class GalaxyDecoration {
     if (!prog || this.glows.length === 0) {
       return;
     }
-    const data = new Float32Array(this.glows.length * 8);
+    const data = new Float32Array(this.glows.length * 9);
     // Small viewports pack the same number of halos into fewer pixels, so the
     // sky washes out. Attenuate glow size and opacity from the viewport area.
     const viewport = this.host.viewport();
@@ -591,6 +635,8 @@ export class GalaxyDecoration {
       data[cursor++] = projected.y * ratio;
       data[cursor++] = haloSize * ratio;
       data[cursor++] = (selected ? 0.5 : focused ? 0.24 : 0.05) * (0.75 + glow.node.share * 0.5) * opacityFactor;
+      const spike = Math.max(0, glow.node.share - 0.45) / 0.55;
+      data[cursor++] = spike * spike;
       data[cursor++] = glow.color[0];
       data[cursor++] = glow.color[1];
       data[cursor++] = glow.color[2];
@@ -605,7 +651,7 @@ export class GalaxyDecoration {
     gl.uniform1f(gl.getUniformLocation(prog, "u_twinkle"), twinkle);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.glowBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, cursor), gl.DYNAMIC_DRAW);
-    const stride = 8 * 4;
+    const stride = 9 * 4;
     const bind = (name: string, size: number, offset: number) => {
       const location = gl.getAttribLocation(prog, name);
       gl.enableVertexAttribArray(location);
@@ -614,10 +660,11 @@ export class GalaxyDecoration {
     bind("a_pos", 2, 0);
     bind("a_size", 1, 8);
     bind("a_alpha", 1, 12);
-    bind("a_color", 3, 16);
-    bind("a_phase", 1, 28);
+    bind("a_spike", 1, 16);
+    bind("a_color", 3, 20);
+    bind("a_phase", 1, 32);
     this.setupAdditive(gl);
-    gl.drawArrays(gl.POINTS, 0, cursor / 8);
+    gl.drawArrays(gl.POINTS, 0, cursor / 9);
   }
 
   private drawTrails(gl: WebGL2RenderingContext, ratio: number, time: number, twinkle: number): void {

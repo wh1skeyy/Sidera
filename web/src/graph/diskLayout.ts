@@ -32,6 +32,11 @@ const TANGENTIAL_STRETCH = 1.28;
 const RADIAL_STRETCH = 0.82;
 
 /** Deterministic [0, 1) hash: same values on every build and in every browser. */
+/** Arm count for the decorative spiral disk; shared by layout and galaxy dust lanes. */
+export function diskArmCount(clusterCount: number): number {
+  return Math.max(3, Math.min(7, Math.round(3 + clusterCount / 30)));
+}
+
 export function hashUnit(value: number): number {
   let x = (value | 0) + 0x9e3779b9;
   x = Math.imul(x ^ (x >>> 16), 0x21f0aaad);
@@ -76,7 +81,7 @@ export function applyDiskLayout(nodes: DiskMeasureNode[], clusters: DiskMeasureC
   }
 
   const count = ordered.length;
-  const arms = Math.max(3, Math.min(7, Math.round(3 + count / 30)));
+  const arms = diskArmCount(count);
   const maxMembers = Math.max(1, ...ordered.map((cluster) => membersByCluster.get(cluster.id)?.length ?? 0));
   const blobs: ClusterBlob[] = [];
 
