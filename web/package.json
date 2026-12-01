@@ -1,0 +1,24 @@
+{
+  "name": "sidera-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Sidera - interactive map of GitHub topics (static site)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sigma/node-border": "^4.0.0",
+    "graphology": "^0.26.0",
+    "sigma": "^4.0.6"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

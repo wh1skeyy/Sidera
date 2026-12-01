@@ -1,5 +1,6 @@
-# Collected data, caches and exports (never commit data — it can be large)
-data/
+# Collected data and caches (the browser payload in web/public/data/ is generated,
+# small, and is committed so the static site can be deployed)
+/data/
 !web/public/data/
 
 # Tokens / local env — never commit
@@ -25,3 +26,6 @@ dist/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Local code-graph output
+graphify-out/
