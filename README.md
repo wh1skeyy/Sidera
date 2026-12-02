@@ -275,14 +275,14 @@ Test device: **Opera 132 (Chromium 148 engine), Windows, 1600×900, 6 CPU cores,
 | time to first rendered frame | 342–833 ms (includes shader compile) | 342–833 ms |
 | Three.js render pass, steady state | **1.3–4.7 ms** | **0.9–5.4 ms** |
 | Three.js render pass, first frames | up to ~20–50 ms (shader warm-up) | up to ~20–50 ms (shader warm-up) |
-| draw calls | 5 overview / 6 with selection | 4 overview / 5 with selection |
+| draw calls | 6 overview / 7 with selection | 4 overview / 5 with selection |
 | edges on the GPU | 0 overview / 15 focus trails | 6,088 overview / 6,103 with selection |
 | mobile 390×844, `?quality=low` | ~9.5 ms (EMA, still settling; warm-up 46 ms) | 4.5 ms |
 | 2D fallback (Sigma) | 20–24 ms | 28–57 ms |
 
-The production build (`npm run build`) is 1,090 KB JS (276 KB gzip) + 41.1 KB
-CSS (7.9 KB gzip). Three.js accounts for most of the JS; the redesigned UI added
-about 21 KB of CSS. The previous 2D bundle was 494 KB JS (127 KB gzip).
+The production build (`npm run build`) is 1,094 KB JS (277 KB gzip) + 45.4 KB
+CSS (8.9 KB gzip). Three.js accounts for most of the JS; the redesigned UI added
+about 25 KB of CSS. The previous 2D bundle was 494 KB JS (127 KB gzip).
 
 **What could not be measured here:** presented frame rate. The browser window
 used by this automation setup is positioned off-screen (`screenX = -32000`), so
@@ -426,18 +426,21 @@ depth is decorative like the arm placement.
 
 * **Nodes** — billboarded point clouds with custom shaders, sized by repository
   count, depth-aware alpha/size. Galaxy: crisp core + soft falloff + additive
-  glow layer; Mono: crisp disc + 1 px ring layer, no glow.
-* **Sky** — Galaxy: screen-space nebula shader (bright core, spiral haze, dust,
-  warm core), 1,500 background stars (650 in low quality), 190 dust sprites,
-  3 core glows. Mono: perspective 3D grid on the disk plane + thin horizon
+  glow layer and one broad cluster halo per cluster; Mono: crisp disc + 1 px ring
+  layer, no glow.
+* **Sky** — Galaxy: screen-space nebula shader (domain-warped cloud field, spiral
+  arms, dust lanes, warm core and a lifted blue-grey deep-space floor), 1,800
+  background stars (800 in low quality), 240 dust sprites, 5 core glows and 31
+  cluster halos. Mono: perspective 3D grid on the disk plane + thin horizon
   frame, no decoration.
 * **Edges** — Galaxy shows none until a selection (as in 2D); a selection draws
-  15 quadratic-Bezier trails with a travelling pulse, merged into one
-  `LineSegments` draw. Mono keeps one overview edge in six (6,088) plus 15 focus
-  lines.
+  15 quadratic-Bezier trails, each a five-line bundle with a travelling pulse,
+  merged into one `LineSegments` draw. Mono keeps one overview edge in six
+  (6,088) plus 15 focus lines.
 * **Labels** — HTML overlay in `#three-labels`, projected per frame with a
   greedy cell collision grid and a panel keep-out (side panel on desktop, bottom
-  sheet on mobile); max 18 labels overview / 10 focused.
+  sheet on mobile); max 18 labels overview / 10 focused. Galaxy also draws a
+  breathing halo and two counter-rotating rings around the selected topic.
 * **Camera** — `OrbitControls` (orbit, pan, dolly; damping); home position is a
   28.7° elevation shot. `flyTo`/`resetView` tween the camera over ~850 ms
   (0 ms under `prefers-reduced-motion`). Picking projects all nodes and chooses
@@ -457,8 +460,8 @@ depth is decorative like the arm placement.
 
 | Check | Result |
 | --- | --- |
-| Galaxy overview frame (1600×900) | mean luminance 17.0/255, p50 4.3, p90 41.3, p99 183 (2D reference: 17.5 / 10.3 / 14.7) |
-| Galaxy selection frame | mean 16.4, p90 38.0, 15 focus trails, panel open (2D reference: 15.3) |
+| Galaxy overview frame (1600×900) | mean luminance 31.7/255, p50 18.0, p90 65.0, p99 176.0 (Stitch reference: 28.3 / 17.0 / 90.3) |
+| Galaxy selection frame | mean 33.5, p50 21.3, p90 57.0, 15 focus trails, panel open |
 | Mono overview frame | mean 10.1, p90 41, 23 cluster labels (2D reference: 9.8) |
 | Mono selection frame | mean 9.0, p90 32, 19 cluster labels (2D reference: 6.0) |
 | Camera URL round-trip | `cam=0.775,2.377,1.94,0,0,0` restored exactly after reload |
@@ -525,6 +528,11 @@ comes from the graph payload.
   blocking it.
 * **Motion**: 200 ms panel slide-in, related bars grow on open, subtle hover glow
   in Galaxy; all of it is disabled under `prefers-reduced-motion`.
+* **Galaxy atmosphere** (presentation only): a domain-warped nebula with dust
+  lanes, a warm core and a lifted blue-grey space floor; 1,800 stars, 240 dust
+  sprites, 31 cluster halos, five-line light trails and a breathing selection
+  halo. The chrome follows with deeper glass blur, specular stat tiles, a lit
+  primary action and a slowly turning legend glyph. Mono is unchanged.
 
 Deviations from the reference: Geist and JetBrains Mono are not bundled, so the
 system stack is used (no runtime CDN); the Stitch sample numbers, fake telemetry,

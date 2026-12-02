@@ -12,14 +12,14 @@ import { DIM_GALAXY, type GraphState, type NodeState, type Theme } from "./types
  */
 
 const PALETTE = [
-  "#e8eeff",
-  "#d3e2ff",
-  "#bcd4ff",
-  "#ffe9c9",
-  "#ffd8b4",
-  "#ffc8c4",
-  "#e6d6ff",
-  "#c9f0ff",
+  "#cfe2ff",
+  "#a4c9ff",
+  "#7db9ff",
+  "#ffd9a8",
+  "#ffb95f",
+  "#ffb2b9",
+  "#d7c7ff",
+  "#8ee8ff",
 ];
 
 const LABEL_FONT = '"Inter", "Segoe UI", system-ui, sans-serif';

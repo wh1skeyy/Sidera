@@ -27,6 +27,7 @@ const GALAXY_MID = new THREE.Color("#0b1430");
 interface NodeShaderUniforms {
   uPxPerUnit: { value: number };
   uTime: { value: number };
+  uMaxPoint: { value: number };
 }
 
 function easeInOutCubic(t: number): number {
@@ -47,11 +48,12 @@ const NODE_VERTEX = /* glsl */ `
   attribute float aSize;
   attribute float aAlpha;
   uniform float uPxPerUnit;
+  uniform float uMaxPoint;
   varying vec3 vColor;
   varying float vAlpha;
   void main() {
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    gl_PointSize = clamp(aSize * uPxPerUnit / max(0.001, -mv.z), 1.0, 220.0);
+    gl_PointSize = clamp(aSize * uPxPerUnit / max(0.001, -mv.z), 1.0, uMaxPoint);
     gl_Position = projectionMatrix * mv;
     vColor = aColor;
     vAlpha = aAlpha;
@@ -115,8 +117,8 @@ const STAR_VERTEX = /* glsl */ `
     gl_PointSize = clamp(aSize * uPxPerUnit / max(0.001, -mv.z), 0.5, 40.0);
     gl_Position = projectionMatrix * mv;
     vColor = aColor;
-    vAlpha = 0.45 + 0.55 * (0.5 + 0.5 * sin(uTime * 1.1 + aPhase));
-    vAlpha *= smoothstep(9.0, 2.0, -mv.z);
+    vAlpha = 0.4 + 0.35 * (0.5 + 0.5 * sin(uTime * 1.1 + aPhase));
+    vAlpha *= 1.0 - smoothstep(2.0, 9.0, -mv.z);
   }
 `;
 
@@ -149,6 +151,7 @@ const BACKGROUND_FRAGMENT = /* glsl */ `
   uniform vec3 uMid;
   uniform vec3 uWarm;
   uniform vec3 uCool;
+  uniform vec3 uRose;
 
   float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -180,17 +183,42 @@ const BACKGROUND_FRAGMENT = /* glsl */ `
     uv.x *= aspect;
     float radius = length(uv);
     float angle = atan(uv.y, uv.x);
-    float arm = 0.5 + 0.5 * sin(angle * uArms - radius * 7.0 + 0.6);
-    float lanes = smoothstep(0.35, 1.0, arm) * smoothstep(0.1, 1.1, radius);
-    vec3 color = mix(uDeep, uMid, fbm(uv * 2.4 + uTime * 0.006) * 0.7);
-    color += uWarm * pow(max(0.0, 1.0 - radius * 1.9), 3.4) * 1.05;
-    color += uCool * fbm(uv * 1.15 + 2.7) * lanes * 0.6;
-    color += uMid * 0.5 * smoothstep(1.35, 0.2, radius);
-    float dust = smoothstep(0.62, 0.12, fbm(uv * 3.6 + 1.3));
-    color *= mix(0.45, 1.0, dust);
-    float vignette = smoothstep(1.5, 0.32, radius) * 0.9 + 0.1;
-    color *= vignette;
-    color *= 1.9;
+
+    /* Warped cloud field: gives the nebula large soft volumes and ragged
+       filaments instead of a flat radial gradient. */
+    vec2 drift = vec2(uTime * 0.004, -uTime * 0.003);
+    vec2 warp = vec2(
+      fbm(uv * 1.3 + drift),
+      fbm(uv * 1.3 + 7.7 - drift)
+    );
+    float cloud = fbm(uv * 1.8 + warp * 1.5 + 2.1);
+    float wisps = fbm(uv * 3.7 + warp * 0.8 + 5.3);
+
+    float arm = 0.5 + 0.5 * sin(angle * uArms - radius * 7.5 + cloud * 2.6 + 0.8);
+    float lanes = smoothstep(0.28, 0.95, arm);
+    float disk = smoothstep(1.55, 0.18, radius);
+    float core = pow(max(0.0, 1.0 - radius * 1.5), 3.0);
+
+    vec3 color = mix(uDeep, uMid, 0.22 + cloud * 0.62);
+    float haze = smoothstep(1.6, 0.0, radius);
+    color += (uMid * 0.8 + uCool * 0.16 + uRose * 0.05) * haze * (0.5 + cloud * 0.5);
+    color += uCool * (0.12 + 0.6 * cloud) * lanes * disk * 0.7;
+    color += uRose * pow(max(0.0, wisps), 2.2) * lanes * disk * 0.4;
+    color += uWarm * core * 0.55;
+    color += uMid * disk * 0.22;
+
+    /* Dark absorption lanes crossing the bright arms. */
+    float dust = smoothstep(0.62, 0.18, wisps);
+    color *= mix(0.44, 1.0, dust);
+    color += hash(vUv * uResolution + uTime * 0.01) * 0.012 - 0.006;
+
+    float vignette = smoothstep(1.75, 0.25, radius);
+    color *= mix(0.06, 1.0, vignette);
+    color *= 1.35;
+    /* Deep-space floor: the reference is never true black at the edges, just
+       a very dark blue-grey. Keeping that floor makes the frame feel like a
+       photograph instead of a cut-out. */
+    color = max(color, vec3(0.045, 0.055, 0.085));
     gl_FragColor = vec4(color, 1.0);
   }
 `;
@@ -230,6 +258,7 @@ export class ThreeRenderer implements GraphView {
   private labelHost: HTMLDivElement;
   private labels = new Map<string, LabelEntry>();
   private labelLayer: HTMLDivElement;
+  private selectionHalo: HTMLDivElement | null = null;
 
   private positions: Float32Array;
   private baseSizes: Float32Array;
@@ -243,6 +272,9 @@ export class ThreeRenderer implements GraphView {
   private nodeRing: THREE.Points | null = null;
   private starField: THREE.Points | null = null;
   private dust: THREE.Points | null = null;
+  private clusterGlow: THREE.Points | null = null;
+  private clusterGlowAlpha: Float32Array | null = null;
+  private clusterGlowBaseAlpha: Float32Array | null = null;
   private gridLines: THREE.LineSegments | null = null;
   private overviewEdges: THREE.LineSegments | null = null;
   private trailLines: THREE.LineSegments | null = null;
@@ -342,6 +374,18 @@ export class ThreeRenderer implements GraphView {
     container.appendChild(this.labelHost);
     this.labelLayer = this.labelHost;
 
+    this.selectionHalo = document.createElement("div");
+    this.selectionHalo.className = "node-halo";
+    this.selectionHalo.hidden = true;
+    const haloAura = document.createElement("span");
+    haloAura.className = "node-halo__aura";
+    const haloRing = document.createElement("span");
+    haloRing.className = "node-halo__ring";
+    const haloRingLate = document.createElement("span");
+    haloRingLate.className = "node-halo__ring node-halo__ring--late";
+    this.selectionHalo.append(haloAura, haloRing, haloRingLate);
+    this.labelHost.appendChild(this.selectionHalo);
+
     this.camera = new THREE.PerspectiveCamera(FOV, width / height, 0.02, 80);
     this.camera.up.set(0, 0, 1);
     this.camera.position.copy(this.homePosition);
@@ -385,7 +429,7 @@ export class ThreeRenderer implements GraphView {
     this.nodeCoreMaterial = new THREE.ShaderMaterial({
       vertexShader: NODE_VERTEX,
       fragmentShader: theme.id === "mono" ? NODE_FRAGMENT_CRISP : NODE_FRAGMENT_SOFT,
-      uniforms: { uPxPerUnit: { value: 800 }, uTime: { value: 0 } } satisfies NodeShaderUniforms,
+      uniforms: { uPxPerUnit: { value: 800 }, uTime: { value: 0 }, uMaxPoint: { value: 220 } } satisfies NodeShaderUniforms,
       transparent: true,
       depthWrite: true,
       depthTest: true,
@@ -394,7 +438,7 @@ export class ThreeRenderer implements GraphView {
     this.nodeGlowMaterial = new THREE.ShaderMaterial({
       vertexShader: NODE_VERTEX,
       fragmentShader: GLOW_FRAGMENT,
-      uniforms: { uPxPerUnit: { value: 800 }, uTime: { value: 0 } } satisfies NodeShaderUniforms,
+      uniforms: { uPxPerUnit: { value: 800 }, uTime: { value: 0 }, uMaxPoint: { value: 220 } } satisfies NodeShaderUniforms,
       transparent: true,
       depthWrite: false,
       depthTest: true,
@@ -403,7 +447,7 @@ export class ThreeRenderer implements GraphView {
     this.nodeRingMaterial = new THREE.ShaderMaterial({
       vertexShader: NODE_VERTEX,
       fragmentShader: RING_FRAGMENT,
-      uniforms: { uPxPerUnit: { value: 800 }, uTime: { value: 0 } } satisfies NodeShaderUniforms,
+      uniforms: { uPxPerUnit: { value: 800 }, uTime: { value: 0 }, uMaxPoint: { value: 220 } } satisfies NodeShaderUniforms,
       transparent: true,
       depthWrite: false,
       depthTest: false,
@@ -427,6 +471,7 @@ export class ThreeRenderer implements GraphView {
       depthWrite: false,
     });
 
+    this.syncPointCap();
     this.buildVisuals();
     this.updateNodeState();
     this.bindEvents();
@@ -469,6 +514,7 @@ export class ThreeRenderer implements GraphView {
     this.trailMaterial.opacity = theme.id === "mono" ? 0.85 : 0.9;
     this.nodeCoreMaterial.fragmentShader = theme.id === "mono" ? NODE_FRAGMENT_CRISP : NODE_FRAGMENT_SOFT;
     this.nodeCoreMaterial.needsUpdate = true;
+    this.syncPointCap();
     this.buildVisuals();
     this.updateNodeState();
     this.updateTrails();
@@ -634,6 +680,9 @@ export class ThreeRenderer implements GraphView {
     this.nodeRing = null;
     this.starField = null;
     this.dust = null;
+    this.clusterGlow = null;
+    this.clusterGlowAlpha = null;
+    this.clusterGlowBaseAlpha = null;
     this.gridLines = null;
     this.overviewEdges = null;
     this.trailLines = null;
@@ -666,6 +715,7 @@ export class ThreeRenderer implements GraphView {
         uMid: { value: GALAXY_MID.clone() },
         uWarm: { value: new THREE.Color("#ffd9a8") },
         uCool: { value: new THREE.Color("#6f9dff") },
+        uRose: { value: new THREE.Color("#ff8fa6") },
       },
       depthWrite: false,
       depthTest: false,
@@ -674,31 +724,95 @@ export class ThreeRenderer implements GraphView {
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), backgroundMaterial);
     quad.frustumCulled = false;
     this.backgroundScene.add(quad);
+    this.buildClusterGlows();
     this.buildStars();
     this.buildDust();
     this.buildCoreGlow();
   }
 
+  /**
+   * One large, very soft additive halo per cluster. The individual nodes are
+   * tiny points; these halos are what make the disk read as luminous gas
+   * instead of a sparse scatter plot.
+   */
+  private buildClusterGlows(): void {
+    const sums = new Map<number, { x: number; y: number; z: number; n: number }>();
+    for (const topic of this.data.topics) {
+      const entry = sums.get(topic.cluster) ?? { x: 0, y: 0, z: 0, n: 0 };
+      entry.x += topic.x;
+      entry.y += topic.y;
+      entry.z += topic.z;
+      entry.n += 1;
+      sums.set(topic.cluster, entry);
+    }
+    const clusters = this.data.clusters;
+    const positions = new Float32Array(clusters.length * 3);
+    const colors = new Float32Array(clusters.length * 3);
+    const sizes = new Float32Array(clusters.length);
+    const alphas = new Float32Array(clusters.length);
+    const baseAlphas = new Float32Array(clusters.length);
+    const maxCount = Math.max(1, ...clusters.map((cluster) => cluster.count));
+    clusters.forEach((cluster, slot) => {
+      const centroid = sums.get(cluster.id);
+      if (!centroid || centroid.n === 0) {
+        return;
+      }
+      positions[slot * 3] = centroid.x / centroid.n;
+      positions[slot * 3 + 1] = centroid.y / centroid.n;
+      positions[slot * 3 + 2] = centroid.z / centroid.n;
+      const color = new THREE.Color(galaxyColor(cluster.id));
+      colors[slot * 3] = color.r;
+      colors[slot * 3 + 1] = color.g;
+      colors[slot * 3 + 2] = color.b;
+      const share = Math.sqrt(cluster.count / maxCount);
+      sizes[slot] = 0.24 + share * 0.5;
+      const alpha = 0.04 + share * 0.09;
+      baseAlphas[slot] = alpha;
+      alphas[slot] = alpha;
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute("aColor", new THREE.BufferAttribute(colors, 3));
+    geometry.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
+    geometry.setAttribute("aAlpha", new THREE.BufferAttribute(alphas, 1));
+    this.clusterGlow = new THREE.Points(geometry, this.nodeGlowMaterial);
+    this.clusterGlow.frustumCulled = false;
+    this.clusterGlow.renderOrder = 0;
+    this.visualRoot.add(this.clusterGlow);
+    this.clusterGlowAlpha = alphas;
+    this.clusterGlowBaseAlpha = baseAlphas;
+  }
+
   private buildStars(): void {
-    const count = this.options.quality === "low" ? 650 : 1500;
+    const count = this.options.quality === "low" ? 800 : 1800;
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     const sizes = new Float32Array(count);
     const phases = new Float32Array(count);
     for (let index = 0; index < count; index += 1) {
-      const radius = 2.4 + hashUnit(index * 17 + 3) * 4.4;
+      const radius = 2.15 + hashUnit(index * 17 + 3) * 5.3;
       const theta = hashUnit(index * 31 + 7) * Math.PI * 2;
       const cosPhi = hashUnit(index * 53 + 11) * 2 - 1;
       const sinPhi = Math.sqrt(Math.max(0, 1 - cosPhi * cosPhi));
       positions[index * 3] = radius * sinPhi * Math.cos(theta);
       positions[index * 3 + 1] = radius * sinPhi * Math.sin(theta);
       positions[index * 3 + 2] = radius * cosPhi;
-      const warm = hashUnit(index * 71 + 13);
-      const color = warm > 0.78 ? new THREE.Color("#ffd9b8") : warm > 0.5 ? new THREE.Color("#dfe8ff") : new THREE.Color("#9fb6ff");
+      const warmth = hashUnit(index * 71 + 13);
+      const color =
+        warmth > 0.86
+          ? new THREE.Color("#ffd9b8")
+          : warmth > 0.7
+            ? new THREE.Color("#ffe7cf")
+            : warmth > 0.42
+              ? new THREE.Color("#e6efff")
+              : warmth > 0.2
+                ? new THREE.Color("#93b9ff")
+                : new THREE.Color("#c9b8ff");
       colors[index * 3] = color.r;
       colors[index * 3 + 1] = color.g;
       colors[index * 3 + 2] = color.b;
-      sizes[index] = 0.006 + hashUnit(index * 97 + 19) * 0.017;
+      const bright = hashUnit(index * 101 + 29) > 0.94;
+      sizes[index] = (bright ? 0.022 : 0.006) + hashUnit(index * 97 + 19) * 0.018;
       phases[index] = hashUnit(index * 131 + 23) * Math.PI * 2;
     }
     const geometry = new THREE.BufferGeometry();
@@ -713,7 +827,7 @@ export class ThreeRenderer implements GraphView {
 
   private buildDust(): void {
     const arms = diskArmCount(this.data.clusterById.size);
-    const count = this.options.quality === "low" ? 90 : 190;
+    const count = this.options.quality === "low" ? 110 : 240;
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     const sizes = new Float32Array(count);
@@ -724,14 +838,14 @@ export class ThreeRenderer implements GraphView {
       const angle = (arm / arms) * Math.PI * 2 + radius * 2.9 + (hashUnit(index * 223 + 9) - 0.5) * 0.5;
       positions[index * 3] = Math.cos(angle) * radius;
       positions[index * 3 + 1] = Math.sin(angle) * radius;
-      positions[index * 3 + 2] = (hashUnit(index * 227 + 13) - 0.5) * 0.24;
-      const warm = hashUnit(index * 229 + 17);
-      const color = warm > 0.72 ? new THREE.Color("#ffcf9e") : new THREE.Color("#8fb4ff");
+      positions[index * 3 + 2] = (hashUnit(index * 227 + 13) - 0.5) * 0.3;
+      const warmth = hashUnit(index * 229 + 17);
+      const color = warmth > 0.8 ? new THREE.Color("#ffcf9e") : warmth > 0.66 ? new THREE.Color("#ffb2c4") : new THREE.Color("#8fb4ff");
       colors[index * 3] = color.r;
       colors[index * 3 + 1] = color.g;
       colors[index * 3 + 2] = color.b;
-      sizes[index] = 0.12 + hashUnit(index * 233 + 19) * 0.34;
-      alphas[index] = 0.07 + hashUnit(index * 239 + 23) * 0.1;
+      sizes[index] = 0.14 + hashUnit(index * 233 + 19) * 0.42;
+      alphas[index] = 0.05 + hashUnit(index * 239 + 23) * 0.09;
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -744,21 +858,28 @@ export class ThreeRenderer implements GraphView {
   }
 
   private buildCoreGlow(): void {
-    const positions = new Float32Array(9);
-    const colors = new Float32Array(9);
-    const sizes = new Float32Array(3);
-    const alphas = new Float32Array(3);
-    const tints = [new THREE.Color("#ffe2b0"), new THREE.Color("#c9d8ff"), new THREE.Color("#ffd0b8")];
-    for (let index = 0; index < 3; index += 1) {
-      positions[index * 3] = (hashUnit(index * 311 + 3) - 0.5) * 0.06;
-      positions[index * 3 + 1] = (hashUnit(index * 313 + 5) - 0.5) * 0.06;
-      positions[index * 3 + 2] = (hashUnit(index * 317 + 7) - 0.5) * 0.04;
+    const count = 5;
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const sizes = new Float32Array(count);
+    const alphas = new Float32Array(count);
+    const tints = [
+      new THREE.Color("#ffe2b0"),
+      new THREE.Color("#ffd0b8"),
+      new THREE.Color("#c9d8ff"),
+      new THREE.Color("#9fc4ff"),
+      new THREE.Color("#ffc0cf"),
+    ];
+    for (let index = 0; index < count; index += 1) {
+      positions[index * 3] = (hashUnit(index * 311 + 3) - 0.5) * 0.1;
+      positions[index * 3 + 1] = (hashUnit(index * 313 + 5) - 0.5) * 0.1;
+      positions[index * 3 + 2] = (hashUnit(index * 317 + 7) - 0.5) * 0.05;
       const tint = tints[index];
       colors[index * 3] = tint.r;
       colors[index * 3 + 1] = tint.g;
       colors[index * 3 + 2] = tint.b;
-      sizes[index] = 0.5 + index * 0.22;
-      alphas[index] = 0.16 - index * 0.04;
+      sizes[index] = 0.42 + index * 0.13;
+      alphas[index] = 0.065 - index * 0.01;
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -905,9 +1026,17 @@ export class ThreeRenderer implements GraphView {
         alpha = 1;
       }
       this.nodeAlpha[index] = alpha;
-      this.baseSizes[index] = (mono ? 0.0065 + share * 0.019 : 0.0085 + share * 0.032) * (isSelected ? 1.45 : 1);
-      this.glowSizes[index] = this.baseSizes[index] * (mono ? 2.1 : 3.6);
-      this.glowAlpha[index] = hidden || dim ? 0 : isSelected ? 0.34 : mono ? 0.05 : 0.1 + share * 0.18;
+      const baseSize = mono ? 0.0065 + share * 0.019 : 0.0095 + share * 0.036;
+      this.baseSizes[index] = baseSize * (isSelected ? (mono ? 1.45 : 1.32) : 1);
+      const focusBoost = !mono && isFocus && !isSelected ? 1.3 : 1;
+      this.glowSizes[index] = this.baseSizes[index] * (mono ? 2.1 : 4.6) * focusBoost;
+      this.glowAlpha[index] = hidden || dim
+        ? 0
+        : isSelected
+          ? 0.22
+          : mono
+            ? 0.05
+            : 0.06 + share * 0.12 + (isFocus ? 0.05 : 0);
     }
 
     const core = this.nodeCore as THREE.Points | null;
@@ -923,9 +1052,29 @@ export class ThreeRenderer implements GraphView {
       (glow.geometry.getAttribute("aSize") as THREE.BufferAttribute).needsUpdate = true;
     }
     this.syncMonoRing();
+    this.syncClusterGlow();
     if (this.overviewEdges) {
       this.rebuildOverviewEdges();
     }
+  }
+
+  private syncClusterGlow(): void {
+    if (!this.clusterGlow || !this.clusterGlowAlpha || !this.clusterGlowBaseAlpha) {
+      return;
+    }
+    const clusters = this.data.clusters;
+    for (let slot = 0; slot < clusters.length; slot += 1) {
+      this.clusterGlowAlpha[slot] = this.hiddenClusters.has(clusters[slot].id) ? 0 : this.clusterGlowBaseAlpha[slot];
+    }
+    (this.clusterGlow.geometry.getAttribute("aAlpha") as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  /** Keep close-up stars from turning into screen-filling white discs. */
+  private syncPointCap(): void {
+    const cap = this.theme.id === "mono" ? 220 : 170;
+    this.nodeCoreMaterial.uniforms.uMaxPoint.value = cap;
+    this.nodeGlowMaterial.uniforms.uMaxPoint.value = cap;
+    this.nodeRingMaterial.uniforms.uMaxPoint.value = cap;
   }
 
   private rebuildOverviewEdges(): void {
@@ -1006,6 +1155,9 @@ export class ThreeRenderer implements GraphView {
     const positions: number[] = [];
     const colors: number[] = [];
     const segments = this.options.quality === "low" ? 9 : 14;
+    const galaxy = this.theme.id === "galaxy";
+    const offsets = galaxy ? [-0.008, -0.004, 0, 0.004, 0.008] : [0];
+    const weights = galaxy ? [0.12, 0.3, 1, 0.3, 0.12] : [1];
     let trails = 0;
     for (const neighbor of this.data.neighbors[node.index].slice(0, 15)) {
       const other = this.data.topics[neighbor.topic];
@@ -1021,19 +1173,22 @@ export class ThreeRenderer implements GraphView {
         lift.set(0, 1, 0);
       }
       const arc = direction.length() * 0.18;
-      mid.add(lift.multiplyScalar(arc));
+      mid.add(lift.clone().multiplyScalar(arc));
       const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
       const points = curve.getPoints(segments);
-      const near = this.theme.id === "mono" ? new THREE.Color(0xffffff) : new THREE.Color("#dce9ff");
-      const far = this.theme.id === "mono" ? new THREE.Color(0xbdbdbd) : new THREE.Color("#4a6fa8");
-      for (let step = 0; step < points.length - 1; step += 1) {
-        const a = points[step];
-        const b = points[step + 1];
-        positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
-        const t = step / Math.max(1, points.length - 1);
-        const color = near.clone().lerp(far, t);
-        colors.push(color.r, color.g, color.b, color.r, color.g, color.b);
-      }
+      const near = galaxy ? new THREE.Color("#f2f7ff") : new THREE.Color(0xffffff);
+      const far = galaxy ? new THREE.Color(galaxyColor(other.cluster)) : new THREE.Color(0xbdbdbd);
+      offsets.forEach((offset, offsetIndex) => {
+        const weight = weights[offsetIndex];
+        for (let step = 0; step < points.length - 1; step += 1) {
+          const a = points[step].clone().addScaledVector(lift, offset);
+          const b = points[step + 1].clone().addScaledVector(lift, offset);
+          positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+          const t = step / Math.max(1, points.length - 1);
+          const color = near.clone().lerp(far, t).multiplyScalar(weight);
+          colors.push(color.r, color.g, color.b, color.r, color.g, color.b);
+        }
+      });
       trails += 1;
     }
     if (positions.length === 0) {
@@ -1204,6 +1359,7 @@ export class ThreeRenderer implements GraphView {
       cells.add(cell);
       used.add(topic.id);
       const entry = this.labelFor(topic);
+      entry.element.classList.toggle("node-label--selected", topic.id === this.focusSelected);
       entry.element.style.transform = `translate(${Math.round(screen.x + 11)}px, ${Math.round(screen.y - 8)}px)`;
       entry.element.hidden = false;
     }
@@ -1212,7 +1368,39 @@ export class ThreeRenderer implements GraphView {
         entry.element.hidden = true;
       }
     }
+    this.updateSelectionHalo(viewport, panelLeft, panelTop);
     void force;
+  }
+
+  private updateSelectionHalo(
+    viewport: { width: number; height: number },
+    panelLeft: number,
+    panelTop: number,
+  ): void {
+    const halo = this.selectionHalo;
+    if (!halo) {
+      return;
+    }
+    const topic = this.theme.id === "galaxy" && this.focusSelected ? this.data.byId.get(this.focusSelected) : null;
+    if (!topic || this.hiddenClusters.has(topic.cluster)) {
+      halo.hidden = true;
+      return;
+    }
+    const screen = this.projectToScreen(topic.x, topic.y, topic.z);
+    if (
+      !screen ||
+      screen.x < -40 ||
+      screen.y < -40 ||
+      screen.x > viewport.width + 40 ||
+      screen.y > viewport.height + 40 ||
+      screen.x > panelLeft - 24 ||
+      screen.y > panelTop - 24
+    ) {
+      halo.hidden = true;
+      return;
+    }
+    halo.style.transform = `translate3d(${screen.x}px, ${screen.y}px, 0)`;
+    halo.hidden = false;
   }
 
   private labelFor(topic: Topic): LabelEntry {

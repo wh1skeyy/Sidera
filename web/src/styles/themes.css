@@ -147,6 +147,221 @@
   border-top-color: rgba(164, 201, 255, 0.14);
 }
 
+/* --------------------------------------------------- Galaxy atmosphere */
+
+[data-theme="galaxy"] .topbar {
+  background:
+    linear-gradient(180deg, rgba(11, 14, 22, 0.92), rgba(11, 14, 22, 0.6)),
+    radial-gradient(60% 180% at 50% 0%, rgba(96, 165, 250, 0.1), transparent 70%);
+  backdrop-filter: blur(22px) saturate(160%);
+  border-bottom-color: rgba(164, 201, 255, 0.22);
+  box-shadow: 0 1px 0 rgba(164, 201, 255, 0.08), 0 18px 46px rgba(0, 0, 0, 0.34);
+}
+
+[data-theme="galaxy"] .brand__mark {
+  background: radial-gradient(circle at 35% 28%, #ffffff, #a4c9ff 38%, #2563eb 100%);
+  box-shadow: 0 0 8px #ffffff, 0 0 18px rgba(164, 201, 255, 0.85), 0 0 38px rgba(96, 165, 250, 0.55);
+  animation: galaxy-pulse 4.2s ease-in-out infinite;
+}
+
+[data-theme="galaxy"] .brand__name {
+  text-shadow: 0 0 26px rgba(164, 201, 255, 0.24);
+}
+
+[data-theme="galaxy"] .panel,
+[data-theme="galaxy"] .legend,
+[data-theme="galaxy"] .search__popover,
+[data-theme="galaxy"] .onboarding__card {
+  backdrop-filter: blur(26px) saturate(165%);
+}
+
+[data-theme="galaxy"] .panel {
+  background:
+    linear-gradient(180deg, rgba(80, 112, 170, 0.22), transparent 32%),
+    linear-gradient(180deg, rgba(17, 24, 40, 0.84), rgba(10, 15, 27, 0.92));
+  border-color: rgba(164, 201, 255, 0.3);
+  box-shadow:
+    0 28px 72px rgba(0, 0, 0, 0.62),
+    0 0 48px rgba(96, 165, 250, 0.13),
+    inset 0 1px 0 rgba(230, 240, 255, 0.18),
+    inset 0 0 0 1px rgba(96, 165, 250, 0.08);
+}
+
+[data-theme="galaxy"] .panel__eyebrow {
+  color: rgba(164, 201, 255, 0.72);
+}
+
+[data-theme="galaxy"] .panel__title {
+  color: #f2f7ff;
+  text-shadow: 0 0 28px rgba(164, 201, 255, 0.45), 0 0 64px rgba(96, 165, 250, 0.25);
+}
+
+[data-theme="galaxy"] .stat {
+  background:
+    linear-gradient(180deg, rgba(88, 124, 184, 0.26), rgba(23, 31, 48, 0.78) 46%, rgba(15, 22, 37, 0.9)),
+    var(--surface-1);
+  border-color: rgba(164, 201, 255, 0.2);
+  box-shadow: inset 0 1px 0 rgba(230, 240, 255, 0.1), 0 8px 22px rgba(0, 0, 0, 0.22);
+}
+
+[data-theme="galaxy"] .stat__value {
+  color: #eef5ff;
+  text-shadow: 0 0 16px rgba(164, 201, 255, 0.35);
+}
+
+[data-theme="galaxy"] .related__button:hover {
+  background: rgba(96, 165, 250, 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 18px rgba(96, 165, 250, 0.12);
+}
+
+[data-theme="galaxy"] .related__metric {
+  color: #bfe0ff;
+  text-shadow: 0 0 10px rgba(96, 165, 250, 0.55);
+}
+
+[data-theme="galaxy"] .related__bar {
+  background: rgba(148, 163, 190, 0.17);
+  box-shadow: inset 0 0 6px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="galaxy"] .related__bar-fill {
+  background: linear-gradient(90deg, #2563eb, #60a5fa 55%, #a4c9ff 100%);
+  box-shadow: 0 0 10px rgba(96, 165, 250, 0.7), 0 0 22px rgba(96, 165, 250, 0.35);
+}
+
+[data-theme="galaxy"] .legend {
+  background:
+    linear-gradient(180deg, rgba(80, 112, 170, 0.2), transparent 34%),
+    linear-gradient(180deg, rgba(16, 23, 38, 0.8), rgba(10, 15, 27, 0.9));
+  border-color: rgba(164, 201, 255, 0.28);
+  box-shadow:
+    0 24px 58px rgba(0, 0, 0, 0.55),
+    0 0 36px rgba(96, 165, 250, 0.1),
+    inset 0 1px 0 rgba(230, 240, 255, 0.14);
+}
+
+[data-theme="galaxy"] .legend__glyph {
+  background: conic-gradient(from 220deg, #60a5fa, #ffb2b9, #ffb95f, #8ee8ff, #60a5fa);
+  box-shadow: 0 0 14px rgba(96, 165, 250, 0.85), 0 0 28px rgba(255, 178, 185, 0.35);
+  animation: galaxy-spin 16s linear infinite;
+}
+
+[data-theme="galaxy"] .chip {
+  background: rgba(22, 30, 47, 0.72);
+  border-color: rgba(164, 201, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+[data-theme="galaxy"] .chip:hover {
+  background: rgba(38, 53, 78, 0.82);
+  border-color: rgba(164, 201, 255, 0.34);
+  box-shadow: 0 0 18px rgba(96, 165, 250, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+[data-theme="galaxy"] .chip__dot {
+  box-shadow: 0 0 8px var(--chip-dot, #96d8ff), 0 0 18px color-mix(in srgb, var(--chip-dot, #96d8ff) 55%, transparent);
+}
+
+[data-theme="galaxy"] .search__popover {
+  background:
+    linear-gradient(180deg, rgba(80, 112, 170, 0.18), transparent 40%),
+    rgba(12, 18, 31, 0.94);
+  border-color: rgba(164, 201, 255, 0.28);
+  box-shadow:
+    0 30px 80px rgba(0, 0, 0, 0.66),
+    0 0 44px rgba(96, 165, 250, 0.12),
+    inset 0 1px 0 rgba(230, 240, 255, 0.12);
+}
+
+[data-theme="galaxy"] .search__item[aria-selected="true"],
+[data-theme="galaxy"] .search__item.is-active {
+  background: linear-gradient(90deg, rgba(96, 165, 250, 0.22), rgba(96, 165, 250, 0.04));
+  box-shadow: inset 2px 0 0 #a4c9ff, 0 0 18px rgba(96, 165, 250, 0.12);
+}
+
+[data-theme="galaxy"] .hud-note,
+[data-theme="galaxy"] .footer-note {
+  border-color: rgba(164, 201, 255, 0.22);
+  background: rgba(12, 18, 31, 0.72);
+  box-shadow: 0 6px 26px rgba(0, 0, 0, 0.35), 0 0 20px rgba(96, 165, 250, 0.08);
+}
+
+[data-theme="galaxy"] .button--primary {
+  background: linear-gradient(180deg, #4f9cff, #2563eb 60%, #1d4ed8);
+  box-shadow: 0 0 22px rgba(59, 130, 246, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+/* Selected topic: a soft instrument halo plus two slow pulse rings. */
+[data-theme="galaxy"] .node-halo {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  width: 10rem;
+  height: 10rem;
+  margin: -5rem 0 0 -5rem;
+  pointer-events: none;
+  will-change: transform;
+}
+
+[data-theme="galaxy"] .node-halo__aura,
+[data-theme="galaxy"] .node-halo__ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+}
+
+[data-theme="galaxy"] .node-halo__aura {
+  width: 100%;
+  height: 100%;
+  background:
+    radial-gradient(circle, rgba(235, 245, 255, 0.18) 0%, rgba(164, 201, 255, 0.08) 20%, rgba(96, 165, 250, 0.035) 40%, transparent 66%);
+  filter: blur(3px);
+  animation: halo-breathe 4.4s ease-in-out infinite;
+}
+
+[data-theme="galaxy"] .node-halo__ring {
+  width: 5.5rem;
+  height: 5.5rem;
+  border: 1px solid rgba(190, 220, 255, 0.4);
+  box-shadow: 0 0 10px rgba(96, 165, 250, 0.25), inset 0 0 12px rgba(96, 165, 250, 0.1);
+  animation: halo-ring 4.4s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+}
+
+[data-theme="galaxy"] .node-halo__ring--late {
+  animation-delay: 2.2s;
+}
+
+[data-theme="galaxy"] .node-label--selected {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-shadow: 0 0 14px rgba(164, 201, 255, 0.7), 0 1px 7px rgba(0, 0, 0, 0.9);
+}
+
+@keyframes galaxy-pulse {
+  0%, 100% { transform: scale(1); opacity: 0.92; }
+  50% { transform: scale(1.12); opacity: 1; }
+}
+
+@keyframes galaxy-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes halo-breathe {
+  0%, 100% { opacity: 0.75; transform: translate(-50%, -50%) scale(0.92); }
+  50% { opacity: 1; transform: translate(-50%, -50%) scale(1.04); }
+}
+
+@keyframes halo-ring {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.34); }
+  12% { opacity: 0.7; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.85); }
+}
+
 /* ------------------------------------------------------------------ Mono */
 
 [data-theme="mono"] body,
