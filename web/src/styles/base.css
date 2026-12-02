@@ -515,6 +515,60 @@ kbd {
   display: block;
   width: 100% !important;
   height: 100% !important;
+  background: var(--bg);
+}
+
+/* WebGL context loss: the browser can leave the canvas opaque white until it
+   restores. Hide it behind the stage instead of showing that flash. */
+.sigma-container.is-context-lost .three-canvas,
+.sigma-container.is-context-lost .three-labels {
+  visibility: hidden;
+}
+
+.renderer-recovery {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-toast);
+  display: grid;
+  place-items: center;
+  padding: var(--space-5);
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+}
+
+.renderer-recovery[hidden] {
+  display: none;
+}
+
+.renderer-recovery__card {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 24rem;
+  padding: var(--space-5);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-panel);
+  text-align: center;
+}
+
+.renderer-recovery__title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.renderer-recovery__copy {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--fg-muted);
+}
+
+.renderer-recovery__action {
+  justify-self: center;
+  min-height: 2.75rem;
+  margin-top: var(--space-2);
 }
 
 .three-labels {

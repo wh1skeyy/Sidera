@@ -114,18 +114,30 @@ function describeDevice(): string {
     .join(" - ");
 }
 
+let cachedGpu: string | null | undefined;
+
 function detectGpu(): string | null {
+  /* Diagnostics poll snapshot() once a second. Creating a probe context on
+     every call exhausted Chromium's WebGL context budget and made it evict
+     the visualiser's context (white canvas). Probe once, then release it. */
+  if (cachedGpu !== undefined) {
+    return cachedGpu;
+  }
   try {
     const canvas = document.createElement("canvas");
     const gl = canvas.getContext("webgl2") ?? canvas.getContext("webgl");
     if (!gl) {
-      return null;
+      cachedGpu = null;
+      return cachedGpu;
     }
     const extension = gl.getExtension("WEBGL_debug_renderer_info");
     const renderer = extension ? gl.getParameter(extension.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-    return String(renderer).replace(/\s+/g, " ").slice(0, 90);
+    cachedGpu = String(renderer).replace(/\s+/g, " ").slice(0, 90);
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return cachedGpu;
   } catch {
-    return null;
+    cachedGpu = null;
+    return cachedGpu;
   }
 }
 

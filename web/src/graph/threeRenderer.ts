@@ -276,6 +276,10 @@ export class ThreeRenderer implements GraphView {
   private raf = 0;
   private disposed = false;
   private resizeObserver: ResizeObserver | null = null;
+  private contextLost = false;
+  private recovery: HTMLDivElement | null = null;
+  private recoveryAction: HTMLButtonElement | null = null;
+  private recoveryTimer = 0;
   private lastCameraShare: [number, number, number, number, number, number] | null = null;
   private time = 0;
 
@@ -305,6 +309,33 @@ export class ThreeRenderer implements GraphView {
     this.renderer.autoClear = false;
     this.renderer.domElement.classList.add("three-canvas");
     container.appendChild(this.renderer.domElement);
+
+    this.recovery = document.createElement("div");
+    this.recovery.className = "renderer-recovery";
+    this.recovery.hidden = true;
+    this.recovery.setAttribute("role", "status");
+    this.recovery.setAttribute("aria-live", "polite");
+    const recoveryCard = document.createElement("div");
+    recoveryCard.className = "renderer-recovery__card";
+    const recoveryTitle = document.createElement("p");
+    recoveryTitle.className = "renderer-recovery__title";
+    recoveryTitle.textContent = "Renderer paused";
+    const recoveryCopy = document.createElement("p");
+    recoveryCopy.className = "renderer-recovery__copy";
+    recoveryCopy.textContent = "The graphics context was lost. Restoring the map…";
+    this.recoveryAction = document.createElement("button");
+    this.recoveryAction.type = "button";
+    this.recoveryAction.className = "button button--primary renderer-recovery__action";
+    this.recoveryAction.textContent = "Reload map";
+    this.recoveryAction.hidden = true;
+    this.recoveryAction.addEventListener("click", this.reloadPage);
+    recoveryCard.append(recoveryTitle, recoveryCopy, this.recoveryAction);
+    this.recovery.append(recoveryCard);
+    container.appendChild(this.recovery);
+
+    const canvas = this.renderer.domElement;
+    canvas.addEventListener("webglcontextlost", this.handleContextLost, false);
+    canvas.addEventListener("webglcontextrestored", this.handleContextRestored, false);
 
     this.labelHost = document.createElement("div");
     this.labelHost.className = "three-labels";
@@ -562,9 +593,15 @@ export class ThreeRenderer implements GraphView {
     }
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    window.clearTimeout(this.recoveryTimer);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.unbindEvents();
+    this.renderer.domElement.removeEventListener("webglcontextlost", this.handleContextLost);
+    this.renderer.domElement.removeEventListener("webglcontextrestored", this.handleContextRestored);
+    this.recovery?.remove();
+    this.recovery = null;
+    this.recoveryAction = null;
     this.labels.clear();
     this.disposeVisuals();
     this.controls.dispose();
@@ -1020,6 +1057,9 @@ export class ThreeRenderer implements GraphView {
         return;
       }
       this.raf = requestAnimationFrame(loop);
+      if (this.contextLost) {
+        return;
+      }
       this.time = performance.now();
       const time = this.options.reducedMotion() ? 0 : this.time / 1000;
       this.controls.update();
@@ -1304,6 +1344,59 @@ export class ThreeRenderer implements GraphView {
     this.lastCameraShare = state.share ?? null;
     this.callbacks.onCamera(state);
   }
+
+  private handleContextLost = (event: Event): void => {
+    /* Keep the browser's restore path alive, then hide the white lost-context
+       canvas immediately. Without this the stage can stay white for seconds. */
+    event.preventDefault();
+    if (this.disposed) {
+      return;
+    }
+    this.contextLost = true;
+    this.container.classList.add("is-context-lost");
+    if (this.recovery) {
+      this.recovery.hidden = false;
+    }
+    if (this.recoveryAction) {
+      this.recoveryAction.hidden = true;
+    }
+    window.clearTimeout(this.recoveryTimer);
+    this.recoveryTimer = window.setTimeout(() => {
+      if (this.contextLost && this.recoveryAction) {
+        this.recoveryAction.hidden = false;
+      }
+    }, 4000);
+  };
+
+  private handleContextRestored = (): void => {
+    if (this.disposed) {
+      return;
+    }
+    this.contextLost = false;
+    window.clearTimeout(this.recoveryTimer);
+    /* Three re-initialises GL state on restore; reapply our size/clear colour
+       and draw one frame before revealing the canvas, so the white lost
+       surface never composites into view. */
+    this.renderer.setClearColor(this.theme.id === "mono" ? 0x000000 : GALAXY_DEEP.getHex(), 1);
+    this.resize();
+    this.camera.updateMatrixWorld();
+    this.viewProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    this.updateUniforms(performance.now() / 1000);
+    this.renderer.clear();
+    if (this.theme.id !== "mono") {
+      this.renderer.render(this.backgroundScene, this.backgroundCamera);
+    }
+    this.renderer.render(this.scene, this.camera);
+    this.updateLabels(true);
+    this.container.classList.remove("is-context-lost");
+    if (this.recovery) {
+      this.recovery.hidden = true;
+    }
+  };
+
+  private reloadPage = (): void => {
+    window.location.reload();
+  };
 
   private bindEvents(): void {
     const canvas = this.renderer.domElement;

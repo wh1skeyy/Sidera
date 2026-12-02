@@ -280,8 +280,8 @@ Test device: **Opera 132 (Chromium 148 engine), Windows, 1600×900, 6 CPU cores,
 | mobile 390×844, `?quality=low` | ~9.5 ms (EMA, still settling; warm-up 46 ms) | 4.5 ms |
 | 2D fallback (Sigma) | 20–24 ms | 28–57 ms |
 
-The production build (`npm run build`) is 1,088 KB JS (275 KB gzip) + 40.2 KB
-CSS (7.8 KB gzip). Three.js accounts for most of the JS; the redesigned UI added
+The production build (`npm run build`) is 1,090 KB JS (276 KB gzip) + 41.1 KB
+CSS (7.9 KB gzip). Three.js accounts for most of the JS; the redesigned UI added
 about 21 KB of CSS. The previous 2D bundle was 494 KB JS (127 KB gzip).
 
 **What could not be measured here:** presented frame rate. The browser window
@@ -291,6 +291,14 @@ figure would be meaningless. The table therefore reports render-pass cost
 instead. Run the app in a foreground window and press `?perf=1` to see live FPS
 (the overlay reads from the `requestAnimationFrame` loop, not from Sigma's
 on-demand renderer).
+
+**Renderer resilience.** The diagnostics GPU probe is memoised and its temporary
+context is released right away; previously it created a WebGL context on every
+one-second diagnostics tick, eventually exhausting Chromium's context budget and
+evicting the visualiser's context (a white canvas). If a context is lost anyway,
+the 3D view hides the lost surface immediately, shows a dark recovery card and
+redraws before revealing the canvas again; a reload action appears after four
+seconds if the browser cannot restore it.
 
 ## Stage 4A — Galaxy theme (2D fallback path)
 
@@ -528,7 +536,7 @@ The existing DOM ids were kept, and the 2D Sigma fallback was left untouched.
 
 ```bash
 python -m pytest        # 76 tests: collector + graph pipeline + 3D layout
-cd web && npm test      # 22 tests: 3D disk layout, theme rules, URL state (incl. camera), store, UI helpers
+cd web && npm test      # 23 tests: 3D disk layout, theme rules, URL state (incl. camera), store, UI helpers, GPU probe
 cd web && npm run typecheck
 ```
 
