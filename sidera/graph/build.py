@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .analysis import build_networkx, detect_clusters
-from .layout3d import forceatlas2_3d
+from .layout3d import ANCHOR_RADIAL_SPREAD, ANCHOR_RADIUS, forceatlas2_3d
 from .cooccurrence import (
     Edge,
     Node,
@@ -38,8 +38,10 @@ class BuildConfig:
     details_top_repos: int = 10
     seed: int = 42
     layout_iterations: int = 160
-    layout_gravity: float = 1.0
+    layout_gravity: float = 0.10
     layout_scaling_ratio: float = 2.0
+    layout_anchor_radius: float = ANCHOR_RADIUS
+    layout_radial_spread: float = ANCHOR_RADIAL_SPREAD
     resolution: float = 1.0
     limit: int | None = None
 
@@ -170,6 +172,8 @@ def build_graph(
         iterations=config.layout_iterations,
         gravity=config.layout_gravity,
         scaling_ratio=config.layout_scaling_ratio,
+        anchor_radius=config.layout_anchor_radius,
+        radial_spread=config.layout_radial_spread,
     )
 
     nodes = [
@@ -209,6 +213,8 @@ def build_graph(
             "iterations": config.layout_iterations,
             "gravity": config.layout_gravity,
             "scaling_ratio": config.layout_scaling_ratio,
+            "anchor_radius": config.layout_anchor_radius,
+            "radial_spread": config.layout_radial_spread,
         },
         "clustering": {
             "algorithm": "louvain",

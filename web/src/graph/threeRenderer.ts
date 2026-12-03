@@ -28,6 +28,9 @@ interface NodeShaderUniforms {
   uPxPerUnit: { value: number };
   uTime: { value: number };
   uMaxPoint: { value: number };
+  uDepthNear: { value: number };
+  uDepthFar: { value: number };
+  uDepthStrength: { value: number };
 }
 
 function easeInOutCubic(t: number): number {
@@ -49,26 +52,41 @@ const NODE_VERTEX = /* glsl */ `
   attribute float aAlpha;
   uniform float uPxPerUnit;
   uniform float uMaxPoint;
+  uniform float uDepthNear;
+  uniform float uDepthFar;
+  uniform float uDepthStrength;
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vDepth;
   void main() {
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     gl_PointSize = clamp(aSize * uPxPerUnit / max(0.001, -mv.z), 1.0, uMaxPoint);
     gl_Position = projectionMatrix * mv;
     vColor = aColor;
     vAlpha = aAlpha;
+    float depth = -mv.z;
+    vDepth = uDepthStrength > 0.0
+      ? clamp((depth - uDepthNear) / max(0.001, uDepthFar - uDepthNear), 0.0, 1.0)
+      : 0.0;
   }
 `;
 
 const NODE_FRAGMENT_SOFT = /* glsl */ `
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vDepth;
   void main() {
     float d = length(gl_PointCoord - 0.5) * 2.0;
     if (d > 1.0) discard;
     float core = 1.0 - smoothstep(0.2, 0.92, d);
     float edge = smoothstep(0.55, 1.0, d) * 0.28;
-    gl_FragColor = vec4(vColor, (core + edge) * vAlpha);
+    float depthFade = 1.0 - 0.72 * vDepth;
+    /* Far nodes recede into the nebula tint instead of just going dark, so the
+       ball keeps its colour while gaining depth. */
+    const vec3 FAR_TINT = vec3(0.055, 0.085, 0.16);
+    vec3 rgb = mix(vColor, FAR_TINT, vDepth * 0.55);
+    rgb *= 1.0 + 0.18 * (1.0 - vDepth);
+    gl_FragColor = vec4(rgb, (core + edge) * vAlpha * depthFade);
   }
 `;
 
@@ -85,11 +103,18 @@ const NODE_FRAGMENT_CRISP = /* glsl */ `
 const GLOW_FRAGMENT = /* glsl */ `
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vDepth;
   void main() {
     float d = length(gl_PointCoord - 0.5) * 2.0;
     if (d > 1.0) discard;
     float a = pow(max(0.0, 1.0 - d), 3.2);
-    gl_FragColor = vec4(vColor, a * vAlpha);
+    float depthFade = 1.0 - 0.72 * vDepth;
+    /* Halo gas cools toward the backdrop with distance; additive blending adds
+       the fade instead of losing the star to the depth buffer. */
+    const vec3 FAR_TINT = vec3(0.055, 0.085, 0.16);
+    vec3 rgb = mix(vColor, FAR_TINT, vDepth * 0.55);
+    rgb *= 1.0 + 0.18 * (1.0 - vDepth);
+    gl_FragColor = vec4(rgb, a * vAlpha * depthFade);
   }
 `;
 
@@ -429,7 +454,14 @@ export class ThreeRenderer implements GraphView {
     this.nodeCoreMaterial = new THREE.ShaderMaterial({
       vertexShader: NODE_VERTEX,
       fragmentShader: theme.id === "mono" ? NODE_FRAGMENT_CRISP : NODE_FRAGMENT_SOFT,
-      uniforms: { uPxPerUnit: { value: 800 }, uTime: { value: 0 }, uMaxPoint: { value: 220 } } satisfies NodeShaderUniforms,
+      uniforms: {
+        uPxPerUnit: { value: 800 },
+        uTime: { value: 0 },
+        uMaxPoint: { value: 220 },
+        uDepthNear: { value: 0.85 },
+        uDepthFar: { value: 3.15 },
+        uDepthStrength: { value: 0 },
+      } satisfies NodeShaderUniforms,
       transparent: true,
       depthWrite: true,
       depthTest: true,
@@ -438,7 +470,14 @@ export class ThreeRenderer implements GraphView {
     this.nodeGlowMaterial = new THREE.ShaderMaterial({
       vertexShader: NODE_VERTEX,
       fragmentShader: GLOW_FRAGMENT,
-      uniforms: { uPxPerUnit: { value: 800 }, uTime: { value: 0 }, uMaxPoint: { value: 220 } } satisfies NodeShaderUniforms,
+      uniforms: {
+        uPxPerUnit: { value: 800 },
+        uTime: { value: 0 },
+        uMaxPoint: { value: 220 },
+        uDepthNear: { value: 0.85 },
+        uDepthFar: { value: 3.15 },
+        uDepthStrength: { value: 0 },
+      } satisfies NodeShaderUniforms,
       transparent: true,
       depthWrite: false,
       depthTest: true,
@@ -447,7 +486,14 @@ export class ThreeRenderer implements GraphView {
     this.nodeRingMaterial = new THREE.ShaderMaterial({
       vertexShader: NODE_VERTEX,
       fragmentShader: RING_FRAGMENT,
-      uniforms: { uPxPerUnit: { value: 800 }, uTime: { value: 0 }, uMaxPoint: { value: 220 } } satisfies NodeShaderUniforms,
+      uniforms: {
+        uPxPerUnit: { value: 800 },
+        uTime: { value: 0 },
+        uMaxPoint: { value: 220 },
+        uDepthNear: { value: 0.85 },
+        uDepthFar: { value: 3.15 },
+        uDepthStrength: { value: 0 },
+      } satisfies NodeShaderUniforms,
       transparent: true,
       depthWrite: false,
       depthTest: false,
@@ -1075,6 +1121,11 @@ export class ThreeRenderer implements GraphView {
     this.nodeCoreMaterial.uniforms.uMaxPoint.value = cap;
     this.nodeGlowMaterial.uniforms.uMaxPoint.value = cap;
     this.nodeRingMaterial.uniforms.uMaxPoint.value = cap;
+    // Mono stays pixel-identical: strength 0 forces vDepth to 0 in the shader.
+    const depthStrength = this.theme.id === "mono" ? 0 : 1;
+    this.nodeCoreMaterial.uniforms.uDepthStrength.value = depthStrength;
+    this.nodeGlowMaterial.uniforms.uDepthStrength.value = depthStrength;
+    this.nodeRingMaterial.uniforms.uDepthStrength.value = depthStrength;
   }
 
   private rebuildOverviewEdges(): void {
@@ -1249,6 +1300,18 @@ export class ThreeRenderer implements GraphView {
     this.nodeRingMaterial.uniforms.uPxPerUnit.value = pxPerUnit;
     this.starMaterial.uniforms.uPxPerUnit.value = pxPerUnit;
     this.starMaterial.uniforms.uTime.value = time;
+    // The cloud is a ball of normalised radius ~1.02 centred on the orbit
+    // target, so the fade window rides the live camera distance: a fixed one
+    // would blow out on close-ups and flatten on zoom-outs.
+    const distance = this.camera.position.distanceTo(this.controls.target);
+    const near = Math.max(0.01, distance - 1.15);
+    const far = distance + 1.15;
+    this.nodeCoreMaterial.uniforms.uDepthNear.value = near;
+    this.nodeCoreMaterial.uniforms.uDepthFar.value = far;
+    this.nodeGlowMaterial.uniforms.uDepthNear.value = near;
+    this.nodeGlowMaterial.uniforms.uDepthFar.value = far;
+    this.nodeRingMaterial.uniforms.uDepthNear.value = near;
+    this.nodeRingMaterial.uniforms.uDepthFar.value = far;
     if (this.backgroundMaterial) {
       this.backgroundMaterial.uniforms.uTime.value = time;
       this.backgroundMaterial.uniforms.uResolution.value.set(

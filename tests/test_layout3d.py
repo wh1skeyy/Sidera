@@ -1,4 +1,4 @@
-﻿import itertools, math, random
+import itertools, math, random
 from sidera.graph.cooccurrence import Edge
 from sidera.graph.layout3d import _cluster_anchors, forceatlas2_3d, normalize_positions
 
@@ -44,5 +44,25 @@ def test_empty_and_single_node():
 def test_anchor_count_covers_clusters():
     anchors = _cluster_anchors(5)
     assert anchors.shape == (5, 3)
-    assert all(abs(math.sqrt(float((row * row).sum())) - 0.72) < 1e-6 for row in anchors)
     assert _cluster_anchors(0).shape == (1, 3)
+
+
+def test_shell_mode_puts_every_anchor_on_the_sphere():
+    anchors = _cluster_anchors(7, radius=0.72, radial_spread=0.0)
+    assert all(abs(math.sqrt(float((row * row).sum())) - 0.72) < 1e-6 for row in anchors)
+
+
+def test_full_spread_fills_the_ball():
+    """A shell of anchors plus inward gravity reads as a hollow halo, so the
+    default layout spreads anchors through the volume instead."""
+    anchors = _cluster_anchors(28, radius=1.15, radial_spread=1.0)
+    radii = [math.sqrt(float((row * row).sum())) for row in anchors]
+    assert max(radii) <= 1.15 + 1e-9
+    assert min(radii) < 0.6 * 1.15
+    assert len({round(value, 6) for value in radii}) > 1
+
+
+def test_anchors_are_deterministic():
+    first = _cluster_anchors(12, radius=1.0, radial_spread=0.6)
+    second = _cluster_anchors(12, radius=1.0, radial_spread=0.6)
+    assert (first == second).all()

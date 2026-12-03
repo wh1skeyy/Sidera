@@ -28,15 +28,55 @@ from .cooccurrence import Edge
 
 GOLDEN_ANGLE = math.pi * (3.0 - math.sqrt(5.0))
 
+# Anchors sit on a shell of this radius; with ``radial_spread`` they fill the
+# ball instead.  The value is tuned against the measured pathology of the
+# original settings (gravity 1.0, radius 0.72): the mean per-cluster blob (r90)
+# grew to 0.60 while cluster centres sat at only 0.72, so blobs were as large as
+# the whole arrangement and neighbouring clusters merged into one shell instead
+# of reading as separate volumes.  At gravity 0.10 with anchors filling a 1.15
+# ball the minimum centroid separation per blob rises from 0.18 to 0.79.
+ANCHOR_RADIUS = 1.15
+ANCHOR_RADIAL_SPREAD = 1.0
 
-def _cluster_anchors(cluster_count: int, *, radius: float = 0.72) -> np.ndarray:
-    """Deterministic points on a sphere, one per cluster."""
-    anchors = np.zeros((max(1, cluster_count), 3), dtype=np.float64)
-    for cluster in range(max(1, cluster_count)):
-        y = 1.0 - 2.0 * (cluster + 0.5) / max(1, cluster_count)
+
+def _cluster_anchors(
+    cluster_count: int,
+    *,
+    radius: float = ANCHOR_RADIUS,
+    radial_spread: float = 0.0,
+) -> np.ndarray:
+    """Deterministic points inside a sphere, one per cluster.
+
+    With ``radial_spread == 0`` every anchor sits on the shell of ``radius``
+    (the original behaviour).  With ``radial_spread == 1`` anchors fill the ball
+    with uniform density; intermediate values keep them in an outer band.  That
+    matters because a shell of anchors plus inward gravity converges to a hollow
+    halo — clusters end up ringed on a sphere and the cloud reads as a flat disc
+    from every angle.
+
+    The radial coordinate uses the inverse CDF for a uniform ball,
+    ``u**(1/3)``, and ``u`` comes from the golden-ratio (Weyl) sequence so the
+    values stay evenly spaced without drawing a random number — but note that
+    the golden sequence is *two*-dimensional by construction, so it is offset
+    against the golden-angle azimuth.  Using an arcsine-distributed ``u`` here
+    (e.g. from a sine) piles anchors back onto the shell and recreates the very
+    halo this parameter exists to remove.
+    """
+    count = max(1, cluster_count)
+    anchors = np.zeros((count, 3), dtype=np.float64)
+    for cluster in range(count):
+        y = 1.0 - 2.0 * (cluster + 0.5) / count
         ring = math.sqrt(max(0.0, 1.0 - y * y))
         theta = GOLDEN_ANGLE * cluster
-        anchors[cluster] = (radius * ring * math.cos(theta), radius * ring * math.sin(theta), radius * y)
+        scale = radius
+        if radial_spread > 0.0:
+            u = (0.5 + cluster * 0.7548776662466927) % 1.0
+            scale = radius * (1.0 - radial_spread + radial_spread * u ** (1.0 / 3.0))
+        anchors[cluster] = (
+            scale * ring * math.cos(theta),
+            scale * ring * math.sin(theta),
+            scale * y,
+        )
     return anchors
 
 
@@ -49,6 +89,8 @@ def forceatlas2_3d(
     iterations: int = 300,
     gravity: float = 1.0,
     scaling_ratio: float = 2.0,
+    anchor_radius: float = ANCHOR_RADIUS,
+    radial_spread: float = 0.0,
     chunk_size: int = 1024,
 ) -> list[tuple[float, float, float]]:
     """Return normalised 3D positions for ``node_count`` nodes."""
@@ -59,7 +101,9 @@ def forceatlas2_3d(
 
     rng = np.random.default_rng(seed)
     cluster_count = max(assignment) + 1 if assignment else 1
-    anchors = _cluster_anchors(cluster_count)
+    anchors = _cluster_anchors(
+        cluster_count, radius=anchor_radius, radial_spread=radial_spread
+    )
     cluster_of = np.asarray(assignment, dtype=np.int64)
     positions = anchors[cluster_of] + rng.standard_normal((node_count, 3)) * 0.08
     positions = positions.astype(np.float32)

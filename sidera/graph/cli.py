@@ -13,6 +13,7 @@ from typing import Sequence
 
 from .build import BuildConfig, build_graph, utcnow_iso
 from .export import write_outputs
+from .layout3d import ANCHOR_RADIAL_SPREAD, ANCHOR_RADIUS
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -59,8 +60,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--details-top-repos", type=int, default=10)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--layout-iterations", type=int, default=160)
-    parser.add_argument("--layout-gravity", type=float, default=1.0)
+    parser.add_argument("--layout-gravity", type=float, default=0.10)
     parser.add_argument("--layout-scaling-ratio", type=float, default=2.0)
+    parser.add_argument("--layout-anchor-radius", type=float, default=ANCHOR_RADIUS)
+    parser.add_argument("--layout-radial-spread", type=float, default=ANCHOR_RADIAL_SPREAD,
+                        help="0 keeps cluster anchors on a shell, 1 fills the ball")
     parser.add_argument("--resolution", type=float, default=1.0)
     parser.add_argument("--limit", type=int, default=None, help="read only the first N repositories")
     parser.add_argument("--quiet", action="store_true")
@@ -141,6 +145,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         layout_iterations=args.layout_iterations,
         layout_gravity=args.layout_gravity,
         layout_scaling_ratio=args.layout_scaling_ratio,
+        layout_anchor_radius=args.layout_anchor_radius,
+        layout_radial_spread=args.layout_radial_spread,
         resolution=args.resolution,
         limit=args.limit,
     )
@@ -169,6 +175,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "layout_iterations": config.layout_iterations,
             "layout_gravity": config.layout_gravity,
             "layout_scaling_ratio": config.layout_scaling_ratio,
+            "layout_anchor_radius": config.layout_anchor_radius,
+            "layout_radial_spread": config.layout_radial_spread,
             "resolution": config.resolution,
             "limit": config.limit,
         },

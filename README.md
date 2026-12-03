@@ -86,7 +86,7 @@ GitHub's search API (official docs, checked 2026-12-01):
 * rate-limits search at **30 req/min authenticated / 10 req/min unauthenticated**
   and publishes `x-ratelimit-*` headers plus `retry-after`.
 
-With 497,171 public repositories at ≥100 stars on the day this was written, one
+With 497,364 public repositories at ≥100 stars on the day this was written, one
 query cannot enumerate the population. The collector therefore decomposes it:
 
 1. **Star ranges** are split geometrically (`stars:100..400`, `stars:>=401`, …)
@@ -144,8 +144,8 @@ pip install -e ".[graph]"
 python -m sidera.graph \
   --input data/repos.jsonl \
   --out-dir web/public/data \
-  --min-topic-repos 8 --min-shared 2 --top-edges 15 \
-  --layout-iterations 160 --seed 42
+  --min-topic-repos 58 --min-shared 2 --top-edges 15 \
+  --layout-iterations 160 --layout-gravity 0.10 --seed 42
 ```
 
 What it does:
@@ -178,25 +178,26 @@ ForceAtlas2 seeds are fixed, the 3D layout starts from seeded cluster anchors an
 cools on a fixed geometric schedule, and edges are emitted sorted by
 `(source, target)`.
 
-### Full build result (real crawl, 2026-12-01)
+### Full build result (real crawl, 2026-12-03)
 
 | Metric | Value |
 | --- | --- |
-| repositories read | 40,408 (28,090 with topics) |
-| distinct topics | 50,122 |
-| topics kept | **4,168** (≥8 repositories) — inside the 3,000–5,000 target |
-| raw co-occurrence edges (shared ≥2) | 85,514 |
-| edges after top-15 union | **36,526** |
-| isolated nodes | 3 |
-| clusters (Louvain, seed 42) | **31** |
-| layout | ForceAtlas2 **3D**, seed 42, 160 iterations (72.4 s total build) |
-| `graph.json` | 941 KiB (6-element nodes: `z` added) |
-| detail files | 3.73 MiB total |
-| data date | 2026-12-01T17:10:04Z |
+| repositories read | 495,980 (251,303 with topics) |
+| distinct topics | 233,395 |
+| topics kept | **3,957** (≥58 repositories) — inside the 3,000–5,000 target |
+| raw co-occurrence edges (shared ≥2) | 319,650 |
+| edges after top-15 union | **38,481** |
+| isolated nodes | 0 |
+| clusters (Louvain, seed 42) | **28** |
+| layout | ForceAtlas2 **3D**, seed 42, 160 iterations, gravity 0.10 (67.0 s total build) |
+| `graph.json` | 1,016 KiB (6-element nodes: `z` added) |
+| detail files | 3.67 MiB total |
+| data date | 2026-12-03T07:40:18Z |
 
-Largest clusters by topic count (label = its top topics): `ai · llm · mcp`,
-`javascript · hacktoberfest · react`, `android · rust · linux`,
-`python · machine-learning · deep-learning`, `golang · go · docker`.
+Largest clusters by topic count (label = its top topics): `javascript · react`,
+`python · deep-learning`, `ai · llm`, `rust · golang`, `linux · ios`,
+`docker · kubernetes`, `java · database`, `game · unity`,
+`security · reverse-engineering`, `video · audio`.
 
 ## Stage 3 — shared frontend
 
@@ -246,8 +247,8 @@ build deploys as-is after running the stage-2 command above.
 
 The HUD (and the details panel) always states what the map is made of:
 
-> Data 2026-12-01 · repositories ≥ 100 stars · 40,408 repos · 4,168 topics ·
-> 36,526 connections · cluster placement is decorative
+> Data 2026-12-03 · repositories ≥ 100 stars · 495,980 repos · 3,957 topics ·
+> 38,481 connections · cluster placement is decorative
 
 "Cluster placement is decorative" matters: the galaxy-disk arrangement is a
 theme-independent layout transform (both themes use the exact same coordinates)
@@ -314,7 +315,7 @@ themes render the same coordinates and the same state.
   a separate layer with `pointer-events: none`, so they can never be clicked and
   are visually distinct (no labels, no halos, no selection).
 * **Disk layout** — `web/src/graph/diskLayout.ts` is computed once at load and
-  used by both themes: 31 clusters sit on a four-arm logarithmic spiral, dense
+  used by both themes: the clusters sit on a four-arm logarithmic spiral, dense
   core to thin rim, members keeping their ForceAtlas2 relative arrangement. Arm
   index and radius are decorative; the UI states that placement does not encode
   a measurement.
@@ -339,6 +340,8 @@ setup, so the critique below is quantitative:
 | Sky edges could band on cheap panels | Vignette + tonal grain in the background shader |
 | A resize race could stretch halos into a bright wash | Decoration backing store now re-checks against the live viewport every frame |
 | Overview showed 6 cluster labels out of 31 (mono overlay) | Radial label ring spreads inner clusters outward → 23 labels, 0 overlaps |
+| The 3D scene read flat: no per-node depth cue at all (the only fade sat on the star layer, tuned for a different radius band) | Node/glow/ring shaders gained `uDepthNear/Far/Strength`, fed from the live camera distance; far nodes dim, cool toward the nebula tint, near nodes brighten. Mono forces strength 0 so it stays pixel-identical |
+| Clusters merged into one smeared shell (min-centroid-separation / mean-blob = 0.18) | Gravity 1.0 → 0.10 and anchors spread through a 1.15-radius ball instead of a 0.72 shell → separation 0.78 (**4.3×**), blob radius 0.596 → 0.419 |
 
 Colour stayed restrained: 69 % of coloured pixels fall in a single blue-white
 hue bucket, with warm gold and dusty rose as minor accents (6–9 % each).
@@ -401,16 +404,16 @@ the same data, clusters and interactions and gives the map a third dimension.
 `sidera/graph/layout3d.py` implements a small deterministic 3D ForceAtlas2
 because the available ForceAtlas2 packages are GPL-licensed:
 
-* seeded cluster-anchor initialisation (cluster centres on a Fibonacci sphere,
-  members scattered around their anchor — keeps clusters separable and cuts
-  iterations);
+* seeded cluster-anchor initialisation (cluster centres spread *through* a ball
+  of radius 1.15 by inverse-CDF radial sampling, members scattered around their
+  anchor — keeps clusters separable and cuts iterations);
 * degree+1 masses, inverse-distance repulsion evaluated exactly in 1,024-node
   chunks, linear weighted attraction, gravity toward the origin;
 * deterministic cooling (geometric step clamp) instead of random jitter, then
   centring and 95th-percentile radius normalisation (radius = 1);
-* 160 iterations, ~72 s for 4,168 nodes / 36,526 edges, same seed → same
-  coordinates. `tests/test_layout3d.py` pins determinism, finiteness,
-  normalisation and anchor behaviour.
+* 160 iterations at gravity 0.10, ~67 s for 3,957 nodes / 38,481 edges, same
+  seed → same coordinates. `tests/test_layout3d.py` pins determinism,
+  finiteness, normalisation and anchor behaviour.
 
 The graph schema is now `sidera.graph.v2` and nodes carry six values
 (`[name, count, x, y, z, cluster]`). The loader still accepts v1 payloads
@@ -511,7 +514,7 @@ comes from the graph payload.
   footer and active-row highlight, Reset view, a Galaxy/Mono segmented switch
   and the persisted larger-text toggle. The mobile bar fits in two rows with a
   full-width search and 44 px touch targets.
-* **Cluster legend**: all 31 real clusters, each with its color dot, label and
+* **Cluster legend**: all real clusters, each with its color dot, label and
   count, an in-list filter, per-cluster toggle and `Show all (N hidden)`. It
   collapses and floats over the stage; mobile turns it into a chip rail with an
   `All clusters` drawer. Mono keeps its left index on desktop.
@@ -562,34 +565,35 @@ Fixtures are test-only; every number reported from a real run comes from GitHub.
 
 ## Verification status
 
-### Full crawl (real GitHub data, 2026-12-01)
+### Full crawl (real GitHub data, 2026-12-03)
 
-Bounded run without a token:
+Complete unbounded run with a token:
 
 ```bash
-python -m sidera.collector --min-stars 100 --max-repos 40000 --max-runtime-seconds 6000
+python -m sidera.collector --min-stars 100
 ```
 
 | Metric | Value |
 | --- | --- |
-| repositories | 40,408 (28,090 with topics) |
-| unique topics | 50,122 |
-| search requests | 517 (17 retries) |
-| slices | 61 done, 64 expanded |
+| repositories | 495,980 (251,303 with topics) |
+| unique topics | 233,395 |
+| star range | 99 – 566,740 |
+| search requests | 5,568 (6 retries, 0 rate-limit waits) |
+| request budget | 30 req/min (authenticated) |
+| slices | 745 done, 744 expanded |
 | gaps / partial slices | 0 |
-| duration | 4,070 s (many rate-limit waits) |
-| stop reason | repo budget |
-| export | 16.9 MiB JSONL + 0.8 KiB manifest |
+| duplicates skipped | 68,027 |
+| duration | 29,842 s (~8.3 h) |
+| stop reason | queue empty |
+| export | 184.1 MiB JSONL + manifest |
 
-This covers 40,408 of the 497,171 public repositories at ≥100 stars — a budget
-stop, not a failure: the cache is resumable and the data is real. With
-`GITHUB_TOKEN` set the same run gets the 30 req/min limit, but enumerating the
-whole population still takes thousands of pages.
+This is a *complete* crawl: 495,980 of the 497,364 public repositories at ≥100
+stars at the time of the run — **99.7 % coverage**, stopped because the work
+queue drained rather than by a budget. Without `GITHUB_TOKEN` the same run is
+limited to 10 req/min and takes roughly three times as long, for the same result.
 
 ### What was not verified
 
-* **A complete ≥100-star crawl** (token absent). The 40,408-repository dataset
-  is real but partial; graph statistics will shift when the crawl is completed.
 * **Visual review by a sighted reviewer.** Screenshots are attached; they were
   checked programmatically (brightness/colour distribution, core-vs-rim
   contrast, label counts, DOM measurements) and compared with the 2D reference
