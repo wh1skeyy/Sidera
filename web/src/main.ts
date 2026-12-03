@@ -11,7 +11,7 @@ import { Store, readStoredTextScale, readStoredTheme, storeTextScale, storeTheme
 import { readUrl, writeUrl, type CameraShare } from "./state/url";
 import { applyThemeCss, themeById } from "./themes";
 import { GalaxyDecoration } from "./themes/decoration";
-import { diskArmCount } from "./graph/diskLayout";
+import { diskArmCount, resolveLayoutMode, type LayoutMode } from "./graph/diskLayout";
 import { galaxyColor } from "./themes/galaxy";
 import { ClusterOverlay } from "./ui/clusterOverlay";
 import { ClusterFilters } from "./ui/filters";
@@ -48,10 +48,22 @@ let sideIndex: SideIndex | null = null;
 let readouts: Readouts | null = null;
 let onboarding: Onboarding | null = null;
 let pendingCamera: CameraShare | null = null;
+/** Decorative 3D volume style; read from `#shape=` and kept in every URL write. */
+let currentShape: LayoutMode = "disk";
+
+/**
+ * Keep the default shape out of the URL so ordinary links stay identical to
+ * the ones the app produced before shapes existed.
+ */
+function shapeParam(): string | null {
+  return currentShape === "disk" ? null : currentShape;
+}
 let cameraUrlTimer = 0;
 let cameraUrlReadyAt = Number.POSITIVE_INFINITY;
 let detailToken = 0;
 let loaded = false;
+/** Diagnostics hooks are process-wide; register them once across reloads. */
+let debugWired = false;
 
 function reducedMotion(): boolean {
   return motionQuery.matches;
@@ -93,6 +105,7 @@ function showError(message: string): void {
 function boot(): void {
   const url = readUrl();
   pendingCamera = url.camera;
+  currentShape = resolveLayoutMode(url.shape);
   const initialTheme = url.theme ?? readStoredTheme() ?? "galaxy";
   const largerText = readStoredTextScale();
   store.set({ theme: initialTheme, largerText });
@@ -134,7 +147,7 @@ async function load(): Promise<void> {
   showLoading("Fetching graph data...");
   try {
     performance.mark("sidera:data-start");
-    const graph = await loadGraph();
+    const graph = await loadGraph(currentShape);
     performance.mark("sidera:data-done");
     data = graph;
     showLoading("Preparing the map...");
@@ -149,7 +162,7 @@ async function load(): Promise<void> {
         selectTopic(url.topic, { reason: "url", fly: false });
       } else {
         toast(`Unknown topic in URL: ${url.topic}`, "error");
-        writeUrl(null, store.get().theme, cameraShare());
+        writeUrl(null, store.get().theme, cameraShare(), shapeParam());
       }
     }
     announceData(graph);
@@ -197,6 +210,19 @@ function wireChrome(): void {
       const choice = button.dataset.themeChoice;
       if (choice === "galaxy" || choice === "mono") {
         setTheme(choice);
+      }
+    });
+  }
+
+  setActiveShapeButton(currentShape);
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-shape-choice]")) {
+    button.addEventListener("click", () => {
+      const choice = button.dataset.shapeChoice;
+      if (choice === currentShape) {
+        return;
+      }
+      if (choice === "disk" || choice === "puff" || choice === "ball") {
+        setShape(choice);
       }
     });
   }
@@ -352,6 +378,10 @@ function setupApp(graph: GraphData): void {
     applyHidden,
   );
 
+  // A shape switch re-runs load(), so a previous renderer may still own a live
+  // WebGL context. Release it before the new one takes over the container.
+  renderer?.kill();
+  decoration?.stop();
   renderer = createGraphView(graph, container, theme, {
     onHover: (topic) => handleHover(topic),
     onSelect: (topic) => selectTopic(topic, { reason: "graph" }),
@@ -369,11 +399,11 @@ function setupApp(graph: GraphData): void {
         if (performance.now() < cameraUrlReadyAt) {
           return;
         }
-        writeUrl(store.get().selected, store.get().theme, cameraShare());
+        writeUrl(store.get().selected, store.get().theme, cameraShare(), shapeParam());
       }, 450);
     },
     onFrame: () => perf.frame(),
-  }, { reducedMotion, quality: pickQuality() });
+  }, { reducedMotion, quality: pickQuality(), shape: currentShape });
 
   if (renderer.mode === "2d" && theme.decoration === "galaxy" && !new URLSearchParams(window.location.search).has("nodec")) {
     ensureDecoration();
@@ -425,14 +455,21 @@ function writeDiagnostics(): void {
 }
 
 function installDebugApi(graph: GraphData): void {
-  store.subscribe(() => writeDiagnostics());
-  window.setInterval(writeDiagnostics, 1000);
+  // load() can run more than once (shape switches, retry), so register the
+  // subscription and the timer exactly once and only refresh the handles.
+  if (!debugWired) {
+    debugWired = true;
+    store.subscribe(() => writeDiagnostics());
+    window.setInterval(writeDiagnostics, 1000);
+  }
   writeDiagnostics();
   (window as unknown as Record<string, unknown>).__sidera = {
     perf: () => perf.snapshot(),
     data: graph,
     selectTopic: (topic: string | null) => selectTopic(topic, { reason: "debug", fly: false }),
     setTheme,
+    setShape,
+    getShape: () => currentShape,
     getState: () => store.get(),
   };
   window.setTimeout(() => {
@@ -523,7 +560,7 @@ function selectTopic(topic: string | null, options: { reason?: string; fly?: boo
     decoration?.setEdges([]);
     panel?.hide();
     element<HTMLElement>("stage").classList.remove("is-panel-open");
-    writeUrl(null, store.get().theme, cameraShare());
+    writeUrl(null, store.get().theme, cameraShare(), shapeParam());
     readouts?.setCamera(renderer?.getCameraState()?.ratio ?? 1, null);
     return;
   }
@@ -544,7 +581,7 @@ function selectTopic(topic: string | null, options: { reason?: string; fly?: boo
   renderer?.setFocus(topic, focus);
   decoration?.setFocus(topic, [...focus]);
   decoration?.setEdges(renderer?.getFocusEdges() ?? []);
-  writeUrl(topic, store.get().theme, cameraShare());
+  writeUrl(topic, store.get().theme, cameraShare(), shapeParam());
 
   const cluster = graph.clusterById.get(node.cluster);
   panel?.show({
@@ -597,7 +634,7 @@ function setTheme(id: ThemeId): void {
   storeTheme(id);
   applyTheme(id);
   setActiveThemeButton(id);
-  writeUrl(store.get().selected, id, cameraShare());
+  writeUrl(store.get().selected, id, cameraShare(), shapeParam());
 
   if (!renderer) {
     return;
@@ -632,6 +669,33 @@ function setActiveThemeButton(id: ThemeId): void {
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-theme-choice]")) {
     button.setAttribute("aria-pressed", button.dataset.themeChoice === id ? "true" : "false");
   }
+}
+
+function setActiveShapeButton(mode: LayoutMode): void {
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-shape-choice]")) {
+    button.setAttribute("aria-pressed", button.dataset.shapeChoice === mode ? "true" : "false");
+  }
+}
+
+/**
+ * Switch the decorative volume style.
+ *
+ * The layout transform runs once, while graph.json is being parsed, so a shape
+ * change re-runs load(): same payload from the HTTP cache, new coordinates. The
+ * camera and the selected topic survive the swap, which makes the three shapes
+ * directly comparable by clicking between them.
+ */
+function setShape(mode: LayoutMode): void {
+  if (mode === currentShape) {
+    return;
+  }
+  const camera = cameraShare();
+  currentShape = mode;
+  setActiveShapeButton(mode);
+  writeUrl(store.get().selected, store.get().theme, camera, shapeParam());
+  // load() rebuilds the renderer from scratch, so hand the camera forward.
+  pendingCamera = camera;
+  void load();
 }
 
 function applyTextScale(larger: boolean): void {

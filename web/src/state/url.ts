@@ -7,6 +7,8 @@ export interface UrlState {
   topic: string | null;
   theme: ThemeId | null;
   camera: CameraShare | null;
+  /** Decorative 3D volume style: "disk" (default), "puff" or "ball". */
+  shape: string | null;
 }
 
 function parseCamera(raw: string | null): CameraShare | null {
@@ -30,14 +32,21 @@ export function readUrl(href: string = window.location.href): UrlState {
   const params = new URLSearchParams(hash);
   const topic = params.get("topic");
   const themeParam = params.get("theme");
+  const shapeParam = params.get("shape");
   return {
     topic: topic && topic.length > 0 ? topic : null,
     theme: themeParam === "galaxy" || themeParam === "mono" ? themeParam : null,
     camera: parseCamera(params.get("cam")),
+    shape: shapeParam && shapeParam.length > 0 ? shapeParam : null,
   };
 }
 
-export function writeUrl(topic: string | null, theme: ThemeId, camera: CameraShare | null = null): void {
+export function writeUrl(
+  topic: string | null,
+  theme: ThemeId,
+  camera: CameraShare | null = null,
+  shape: string | null = null,
+): void {
   if (typeof window === "undefined") {
     return;
   }
@@ -46,6 +55,9 @@ export function writeUrl(topic: string | null, theme: ThemeId, camera: CameraSha
     params.set("topic", topic);
   }
   params.set("theme", theme);
+  if (shape) {
+    params.set("shape", shape);
+  }
   if (camera) {
     params.set(
       "cam",
@@ -59,8 +71,16 @@ export function writeUrl(topic: string | null, theme: ThemeId, camera: CameraSha
   window.history.replaceState(null, "", next);
 }
 
-export function topicUrl(topic: string, theme: ThemeId, camera: CameraShare | null = null): string {
+export function topicUrl(
+  topic: string,
+  theme: ThemeId,
+  camera: CameraShare | null = null,
+  shape: string | null = null,
+): string {
   const params = new URLSearchParams({ topic, theme });
+  if (shape) {
+    params.set("shape", shape);
+  }
   if (camera) {
     params.set("cam", camera.join(","));
   }

@@ -31,7 +31,15 @@ interface NodeShaderUniforms {
   uDepthNear: { value: number };
   uDepthFar: { value: number };
   uDepthStrength: { value: number };
+  uSweep: { value: number };
+  uFx: { value: number };
 }
+
+/** Seconds of stillness before the idle camera drift resumes. */
+const IDLE_RESUME_MS = 5000;
+const IDLE_SPIN = 0.6; // OrbitControls autoRotateSpeed; 1 = 60 s per turn
+const PULSES_PER_LINK = 2;
+const STREAK_SEGMENTS = 10;
 
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -46,6 +54,11 @@ function hexColor(value: string): THREE.Color {
   return new THREE.Color(value);
 }
 
+/**
+ * Ambient motion lives in the vertex shader so it costs nothing on the CPU.
+ * FX 0 = none, 1 = Galaxy shimmer + occasional flare, 2 = Mono radar sweep,
+ * 3 = Mono sonar ping on the selection ring. uFx is 0 under reduced motion.
+ */
 const NODE_VERTEX = /* glsl */ `
   attribute vec3 aColor;
   attribute float aSize;
@@ -55,19 +68,75 @@ const NODE_VERTEX = /* glsl */ `
   uniform float uDepthNear;
   uniform float uDepthFar;
   uniform float uDepthStrength;
+  uniform float uTime;
+  uniform float uSweep;
+  uniform float uFx;
   varying vec3 vColor;
   varying float vAlpha;
   varying float vDepth;
   void main() {
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    gl_PointSize = clamp(aSize * uPxPerUnit / max(0.001, -mv.z), 1.0, uMaxPoint);
+    float size = aSize;
+    float alpha = aAlpha;
+#if FX == 1
+    float ph = dot(position, vec3(37.1, 53.7, 29.3));
+    float slow = sin(uTime * 1.25 + ph);
+    float drift = sin(uTime * 0.53 + ph * 1.7);
+    float flare = pow(max(0.0, sin(uTime * 0.37 + ph * 3.1)), 22.0) * (1.0 - smoothstep(0.16, 0.3, aSize));
+    size *= 1.0 + uFx * (0.1 * slow + 0.75 * flare);
+    alpha = min(1.0, alpha * (1.0 - uFx * 0.1 + uFx * 0.1 * drift + uFx * 0.5 * flare));
+#elif FX == 2
+    float ang = atan(position.y, position.x);
+    float behind = mod(uSweep - ang, 6.2831853);
+    float beam = exp(-behind * 3.2) * uFx;
+    size *= 1.0 + 0.4 * beam;
+    alpha = min(1.0, alpha * (1.0 + 0.9 * beam));
+#elif FX == 3
+    float cycle = fract(uTime * 0.55);
+    size *= 1.0 + uFx * 0.9 * cycle;
+    alpha *= 1.0 - uFx * cycle;
+#endif
+    gl_PointSize = clamp(size * uPxPerUnit / max(0.001, -mv.z), 1.0, uMaxPoint);
     gl_Position = projectionMatrix * mv;
     vColor = aColor;
-    vAlpha = aAlpha;
+    vAlpha = alpha;
     float depth = -mv.z;
     vDepth = uDepthStrength > 0.0
       ? clamp((depth - uDepthNear) / max(0.001, uDepthFar - uDepthNear), 0.0, 1.0)
       : 0.0;
+  }
+`;
+
+const PULSE_FRAGMENT_GALAXY = /* glsl */ `
+  varying vec3 vColor;
+  varying float vAlpha;
+  void main() {
+    float d = length(gl_PointCoord - 0.5) * 2.0;
+    if (d > 1.0) discard;
+    float a = pow(max(0.0, 1.0 - d), 2.2);
+    gl_FragColor = vec4(vColor, a * vAlpha);
+  }
+`;
+
+const SWEEP_VERTEX = /* glsl */ `
+  varying vec2 vP;
+  void main() {
+    vP = position.xy;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const SWEEP_FRAGMENT = /* glsl */ `
+  varying vec2 vP;
+  uniform float uSweep;
+  uniform float uFx;
+  void main() {
+    float r = length(vP);
+    float behind = mod(uSweep - atan(vP.y, vP.x), 6.2831853);
+    float tail = exp(-behind * 2.4) * 0.07;
+    float edge = exp(-behind * 70.0) * 0.3;
+    float fade = smoothstep(1.32, 0.85, r) * smoothstep(0.0, 0.06, r);
+    gl_FragColor = vec4(vec3(1.0), (tail + edge) * fade * uFx);
   }
 `;
 
@@ -211,7 +280,7 @@ const BACKGROUND_FRAGMENT = /* glsl */ `
 
     /* Warped cloud field: gives the nebula large soft volumes and ragged
        filaments instead of a flat radial gradient. */
-    vec2 drift = vec2(uTime * 0.004, -uTime * 0.003);
+    vec2 drift = vec2(uTime * 0.018, -uTime * 0.011);
     vec2 warp = vec2(
       fbm(uv * 1.3 + drift),
       fbm(uv * 1.3 + 7.7 - drift)
@@ -310,6 +379,22 @@ export class ThreeRenderer implements GraphView {
   private starMaterial: THREE.ShaderMaterial;
   private trailMaterial: THREE.LineBasicMaterial;
   private trailPulse = 0;
+  private pulses: THREE.Points | null = null;
+  private pulseMaterial: THREE.ShaderMaterial | null = null;
+  private pulseCurves: THREE.QuadraticBezierCurve3[] = [];
+  private pulseTemp = new THREE.Vector3();
+  private sweepDisc: THREE.Mesh | null = null;
+  private sweepMaterial: THREE.ShaderMaterial | null = null;
+  private streak: THREE.LineSegments | null = null;
+  private streakMaterial: THREE.LineBasicMaterial | null = null;
+  private streakFrom = new THREE.Vector3();
+  private streakDir = new THREE.Vector3();
+  private streakStart = -1;
+  private streakNext = 0;
+  private interacting = false;
+  private idleResumeAt = 0;
+  private spin = 0;
+  private lastDrift = 0;
 
   private focusNodes = new Set<string>();
   private focusSelected: string | null = null;
@@ -333,10 +418,6 @@ export class ThreeRenderer implements GraphView {
   private raf = 0;
   private disposed = false;
   private resizeObserver: ResizeObserver | null = null;
-  private contextLost = false;
-  private recovery: HTMLDivElement | null = null;
-  private recoveryAction: HTMLButtonElement | null = null;
-  private recoveryTimer = 0;
   private lastCameraShare: [number, number, number, number, number, number] | null = null;
   private time = 0;
 
@@ -366,33 +447,6 @@ export class ThreeRenderer implements GraphView {
     this.renderer.autoClear = false;
     this.renderer.domElement.classList.add("three-canvas");
     container.appendChild(this.renderer.domElement);
-
-    this.recovery = document.createElement("div");
-    this.recovery.className = "renderer-recovery";
-    this.recovery.hidden = true;
-    this.recovery.setAttribute("role", "status");
-    this.recovery.setAttribute("aria-live", "polite");
-    const recoveryCard = document.createElement("div");
-    recoveryCard.className = "renderer-recovery__card";
-    const recoveryTitle = document.createElement("p");
-    recoveryTitle.className = "renderer-recovery__title";
-    recoveryTitle.textContent = "Renderer paused";
-    const recoveryCopy = document.createElement("p");
-    recoveryCopy.className = "renderer-recovery__copy";
-    recoveryCopy.textContent = "The graphics context was lost. Restoring the map…";
-    this.recoveryAction = document.createElement("button");
-    this.recoveryAction.type = "button";
-    this.recoveryAction.className = "button button--primary renderer-recovery__action";
-    this.recoveryAction.textContent = "Reload map";
-    this.recoveryAction.hidden = true;
-    this.recoveryAction.addEventListener("click", this.reloadPage);
-    recoveryCard.append(recoveryTitle, recoveryCopy, this.recoveryAction);
-    this.recovery.append(recoveryCard);
-    container.appendChild(this.recovery);
-
-    const canvas = this.renderer.domElement;
-    canvas.addEventListener("webglcontextlost", this.handleContextLost, false);
-    canvas.addEventListener("webglcontextrestored", this.handleContextRestored, false);
 
     this.labelHost = document.createElement("div");
     this.labelHost.className = "three-labels";
@@ -429,6 +483,10 @@ export class ThreeRenderer implements GraphView {
     this.controls.maxDistance = 8;
     this.controls.minPolarAngle = 0.05;
     this.controls.maxPolarAngle = Math.PI - 0.05;
+    this.controls.autoRotate = false;
+    this.controls.autoRotateSpeed = 0;
+    this.controls.addEventListener("start", this.handleInteractStart);
+    this.controls.addEventListener("end", this.handleInteractEnd);
     this.controls.update();
 
     this.scene.add(this.visualRoot);
@@ -454,6 +512,7 @@ export class ThreeRenderer implements GraphView {
     this.nodeCoreMaterial = new THREE.ShaderMaterial({
       vertexShader: NODE_VERTEX,
       fragmentShader: theme.id === "mono" ? NODE_FRAGMENT_CRISP : NODE_FRAGMENT_SOFT,
+      defines: { FX: theme.id === "mono" ? 2 : 1 },
       uniforms: {
         uPxPerUnit: { value: 800 },
         uTime: { value: 0 },
@@ -461,6 +520,8 @@ export class ThreeRenderer implements GraphView {
         uDepthNear: { value: 0.85 },
         uDepthFar: { value: 3.15 },
         uDepthStrength: { value: 0 },
+        uSweep: { value: 0 },
+        uFx: { value: 1 },
       } satisfies NodeShaderUniforms,
       transparent: true,
       depthWrite: true,
@@ -470,6 +531,7 @@ export class ThreeRenderer implements GraphView {
     this.nodeGlowMaterial = new THREE.ShaderMaterial({
       vertexShader: NODE_VERTEX,
       fragmentShader: GLOW_FRAGMENT,
+      defines: { FX: theme.id === "mono" ? 2 : 1 },
       uniforms: {
         uPxPerUnit: { value: 800 },
         uTime: { value: 0 },
@@ -477,6 +539,8 @@ export class ThreeRenderer implements GraphView {
         uDepthNear: { value: 0.85 },
         uDepthFar: { value: 3.15 },
         uDepthStrength: { value: 0 },
+        uSweep: { value: 0 },
+        uFx: { value: 1 },
       } satisfies NodeShaderUniforms,
       transparent: true,
       depthWrite: false,
@@ -486,6 +550,7 @@ export class ThreeRenderer implements GraphView {
     this.nodeRingMaterial = new THREE.ShaderMaterial({
       vertexShader: NODE_VERTEX,
       fragmentShader: RING_FRAGMENT,
+      defines: { FX: theme.id === "mono" ? 2 : 1 },
       uniforms: {
         uPxPerUnit: { value: 800 },
         uTime: { value: 0 },
@@ -493,6 +558,8 @@ export class ThreeRenderer implements GraphView {
         uDepthNear: { value: 0.85 },
         uDepthFar: { value: 3.15 },
         uDepthStrength: { value: 0 },
+        uSweep: { value: 0 },
+        uFx: { value: 1 },
       } satisfies NodeShaderUniforms,
       transparent: true,
       depthWrite: false,
@@ -559,6 +626,7 @@ export class ThreeRenderer implements GraphView {
     this.trailMaterial.blending = theme.id === "mono" ? THREE.NormalBlending : THREE.AdditiveBlending;
     this.trailMaterial.opacity = theme.id === "mono" ? 0.85 : 0.9;
     this.nodeCoreMaterial.fragmentShader = theme.id === "mono" ? NODE_FRAGMENT_CRISP : NODE_FRAGMENT_SOFT;
+    this.nodeCoreMaterial.defines.FX = theme.id === "mono" ? 2 : 1;
     this.nodeCoreMaterial.needsUpdate = true;
     this.syncPointCap();
     this.buildVisuals();
@@ -685,15 +753,9 @@ export class ThreeRenderer implements GraphView {
     }
     this.disposed = true;
     cancelAnimationFrame(this.raf);
-    window.clearTimeout(this.recoveryTimer);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.unbindEvents();
-    this.renderer.domElement.removeEventListener("webglcontextlost", this.handleContextLost);
-    this.renderer.domElement.removeEventListener("webglcontextrestored", this.handleContextRestored);
-    this.recovery?.remove();
-    this.recovery = null;
-    this.recoveryAction = null;
     this.labels.clear();
     this.disposeVisuals();
     this.controls.dispose();
@@ -732,6 +794,14 @@ export class ThreeRenderer implements GraphView {
     this.gridLines = null;
     this.overviewEdges = null;
     this.trailLines = null;
+    this.pulses = null;
+    this.pulseMaterial = null;
+    this.pulseCurves = [];
+    this.sweepDisc = null;
+    this.sweepMaterial = null;
+    this.streak = null;
+    this.streakMaterial = null;
+    this.streakStart = -1;
     this.backgroundMaterial?.dispose();
     this.backgroundMaterial = null;
     this.backgroundScene.clear();
@@ -748,6 +818,7 @@ export class ThreeRenderer implements GraphView {
   private buildBackground(): void {
     if (this.theme.id === "mono") {
       this.buildMonoGrid();
+      this.buildSweep();
       return;
     }
     const backgroundMaterial = new THREE.ShaderMaterial({
@@ -774,6 +845,9 @@ export class ThreeRenderer implements GraphView {
     this.buildStars();
     this.buildDust();
     this.buildCoreGlow();
+    if (this.options.quality !== "low") {
+      this.buildStreak();
+    }
   }
 
   /**
@@ -874,17 +948,39 @@ export class ThreeRenderer implements GraphView {
   private buildDust(): void {
     const arms = diskArmCount(this.data.clusterById.size);
     const count = this.options.quality === "low" ? 110 : 240;
+    const ball = this.options.shape === "ball";
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     const sizes = new Float32Array(count);
     const alphas = new Float32Array(count);
     for (let index = 0; index < count; index += 1) {
-      const arm = index % arms;
-      const radius = 0.18 + Math.pow(hashUnit(index * 211 + 5), 0.7) * 0.92;
-      const angle = (arm / arms) * Math.PI * 2 + radius * 2.9 + (hashUnit(index * 223 + 9) - 0.5) * 0.5;
-      positions[index * 3] = Math.cos(angle) * radius;
-      positions[index * 3 + 1] = Math.sin(angle) * radius;
-      positions[index * 3 + 2] = (hashUnit(index * 227 + 13) - 0.5) * 0.3;
+      let px: number;
+      let py: number;
+      let pz: number;
+      if (ball) {
+        // On a real sphere the spiral arms have nothing to hold onto: the disc
+        // reads as a flat slice seen edge-on. Distribute the dust through the
+        // same ball the clusters fill (Fibonacci directions, cbrt radial fill)
+        // so the haze has volume instead of lying in a plane.
+        const t = (index + 0.5) / count;
+        const y = 1 - 2 * t;
+        const ring = Math.sqrt(Math.max(0, 1 - y * y));
+        const theta = index * Math.PI * (3 - Math.sqrt(5)) + hashUnit(index * 223 + 9) * 0.6;
+        const fill = 0.30 + 0.70 * Math.cbrt(hashUnit(index * 211 + 5));
+        px = Math.cos(theta) * ring * fill;
+        py = y * fill;
+        pz = Math.sin(theta) * ring * fill;
+      } else {
+        const arm = index % arms;
+        const radius = 0.18 + Math.pow(hashUnit(index * 211 + 5), 0.7) * 0.92;
+        const angle = (arm / arms) * Math.PI * 2 + radius * 2.9 + (hashUnit(index * 223 + 9) - 0.5) * 0.5;
+        px = Math.cos(angle) * radius;
+        py = Math.sin(angle) * radius;
+        pz = (hashUnit(index * 227 + 13) - 0.5) * 0.3;
+      }
+      positions[index * 3] = px;
+      positions[index * 3 + 1] = py;
+      positions[index * 3 + 2] = pz;
       const warmth = hashUnit(index * 229 + 17);
       const color = warmth > 0.8 ? new THREE.Color("#ffcf9e") : warmth > 0.66 ? new THREE.Color("#ffb2c4") : new THREE.Color("#8fb4ff");
       colors[index * 3] = color.r;
@@ -935,6 +1031,51 @@ export class ThreeRenderer implements GraphView {
     const glow = new THREE.Points(geometry, this.nodeGlowMaterial);
     glow.frustumCulled = false;
     this.visualRoot.add(glow);
+  }
+
+  private buildSweep(): void {
+    this.sweepMaterial = new THREE.ShaderMaterial({
+      vertexShader: SWEEP_VERTEX,
+      fragmentShader: SWEEP_FRAGMENT,
+      uniforms: { uSweep: { value: 0 }, uFx: { value: 1 } },
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      side: THREE.DoubleSide,
+    });
+    this.sweepDisc = new THREE.Mesh(new THREE.CircleGeometry(1.34, 96), this.sweepMaterial);
+    this.sweepDisc.position.z = -0.001;
+    this.sweepDisc.frustumCulled = false;
+    this.sweepDisc.renderOrder = -1;
+    this.visualRoot.add(this.sweepDisc);
+  }
+
+  private buildStreak(): void {
+    const positions = new Float32Array(STREAK_SEGMENTS * 6);
+    const colors = new Float32Array(STREAK_SEGMENTS * 6);
+    for (let step = 0; step < STREAK_SEGMENTS; step += 1) {
+      const a = Math.pow(1 - step / STREAK_SEGMENTS, 1.6);
+      const b = Math.pow(1 - (step + 1) / STREAK_SEGMENTS, 1.6);
+      colors.set([0.85 * a, 0.92 * a, 1 * a, 0.85 * b, 0.92 * b, 1 * b], step * 6);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    this.streakMaterial = new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: false,
+    });
+    this.streak = new THREE.LineSegments(geometry, this.streakMaterial);
+    this.streak.frustumCulled = false;
+    this.streak.renderOrder = 6;
+    this.streak.visible = false;
+    this.visualRoot.add(this.streak);
+    this.streakStart = -1;
+    this.streakNext = this.time / 1000 + 4 + Math.random() * 4;
   }
 
   private buildMonoGrid(): void {
@@ -1210,6 +1351,7 @@ export class ThreeRenderer implements GraphView {
     const offsets = galaxy ? [-0.008, -0.004, 0, 0.004, 0.008] : [0];
     const weights = galaxy ? [0.12, 0.3, 1, 0.3, 0.12] : [1];
     let trails = 0;
+    const curves: THREE.QuadraticBezierCurve3[] = [];
     for (const neighbor of this.data.neighbors[node.index].slice(0, 15)) {
       const other = this.data.topics[neighbor.topic];
       if (this.hiddenClusters.has(other.cluster)) {
@@ -1226,6 +1368,7 @@ export class ThreeRenderer implements GraphView {
       const arc = direction.length() * 0.18;
       mid.add(lift.clone().multiplyScalar(arc));
       const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
+      curves.push(curve);
       const points = curve.getPoints(segments);
       const near = galaxy ? new THREE.Color("#f2f7ff") : new THREE.Color(0xffffff);
       const far = galaxy ? new THREE.Color(galaxyColor(other.cluster)) : new THREE.Color(0xbdbdbd);
@@ -1253,6 +1396,172 @@ export class ThreeRenderer implements GraphView {
     this.trailLines.renderOrder = 4;
     this.visualRoot.add(this.trailLines);
     this.trailCount = trails;
+    this.buildPulses(curves);
+  }
+
+  /** Small lights that travel from the selected topic out along its links. */
+  private buildPulses(curves: THREE.QuadraticBezierCurve3[]): void {
+    if (this.pulses) {
+      this.visualRoot.remove(this.pulses);
+      this.pulses.geometry.dispose();
+      this.pulses = null;
+    }
+    this.pulseMaterial?.dispose();
+    this.pulseMaterial = null;
+    this.pulseCurves = curves;
+    if (curves.length === 0) {
+      return;
+    }
+    const mono = this.theme.id === "mono";
+    const per = this.options.quality === "low" ? 1 : PULSES_PER_LINK;
+    const count = curves.length * per;
+    const tint = mono ? new THREE.Color(0xffffff) : new THREE.Color("#cfe4ff");
+    const colors = new Float32Array(count * 3);
+    const sizes = new Float32Array(count);
+    for (let index = 0; index < count; index += 1) {
+      colors.set([tint.r, tint.g, tint.b], index * 3);
+      sizes[index] = mono ? 0.011 : 0.034;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+    geometry.setAttribute("aColor", new THREE.BufferAttribute(colors, 3));
+    geometry.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
+    geometry.setAttribute("aAlpha", new THREE.BufferAttribute(new Float32Array(count), 1));
+    this.pulseMaterial = new THREE.ShaderMaterial({
+      vertexShader: NODE_VERTEX,
+      fragmentShader: mono ? NODE_FRAGMENT_CRISP : PULSE_FRAGMENT_GALAXY,
+      defines: { FX: 0 },
+      uniforms: {
+        uPxPerUnit: { value: this.nodeCoreMaterial.uniforms.uPxPerUnit.value },
+        uTime: { value: 0 },
+        // Pulses ride on top of everything, so they opt out of the depth cue.
+        uMaxPoint: { value: 220 },
+        uDepthNear: { value: 0.85 },
+        uDepthFar: { value: 3.15 },
+        uDepthStrength: { value: 0 },
+        uSweep: { value: 0 },
+        uFx: { value: 1 },
+      } satisfies NodeShaderUniforms,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      blending: mono ? THREE.NormalBlending : THREE.AdditiveBlending,
+    });
+    this.pulses = new THREE.Points(geometry, this.pulseMaterial);
+    this.pulses.frustumCulled = false;
+    this.pulses.renderOrder = 5;
+    this.visualRoot.add(this.pulses);
+  }
+
+  private updatePulses(seconds: number, animate: boolean): void {
+    const pulses = this.pulses;
+    if (!pulses) {
+      return;
+    }
+    pulses.visible = animate;
+    if (!animate) {
+      return;
+    }
+    const per = this.options.quality === "low" ? 1 : PULSES_PER_LINK;
+    const position = pulses.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const alpha = pulses.geometry.getAttribute("aAlpha") as THREE.BufferAttribute;
+    this.pulseCurves.forEach((curve, link) => {
+      const speed = 0.15 + 0.07 * hashUnit(link * 19 + 5);
+      for (let j = 0; j < per; j += 1) {
+        const t = (seconds * speed + hashUnit(link * 7 + 1) + j / per) % 1;
+        curve.getPoint(t, this.pulseTemp);
+        const slot = link * per + j;
+        position.setXYZ(slot, this.pulseTemp.x, this.pulseTemp.y, this.pulseTemp.z);
+        alpha.setX(slot, Math.sin(Math.PI * t) * 0.95);
+      }
+    });
+    position.needsUpdate = true;
+    alpha.needsUpdate = true;
+  }
+
+  private updateStreak(seconds: number, animate: boolean): void {
+    const streak = this.streak;
+    const material = this.streakMaterial;
+    if (!streak || !material) {
+      return;
+    }
+    if (!animate) {
+      streak.visible = false;
+      return;
+    }
+    const life = 0.85;
+    if (this.streakStart < 0) {
+      if (seconds < this.streakNext) {
+        return;
+      }
+      // Appear somewhere in the upper part of the screen, moving down and across.
+      const distance = 1.4 + Math.random() * 0.8;
+      const half = distance * Math.tan((FOV * Math.PI) / 360);
+      const forward = this.camera.getWorldDirection(new THREE.Vector3());
+      const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
+      const up = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1);
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const angle = 0.25 + Math.random() * 0.5;
+      this.streakFrom
+        .copy(this.camera.position)
+        .addScaledVector(forward, distance)
+        .addScaledVector(right, (Math.random() * 1.2 - 0.6) * half * this.camera.aspect)
+        .addScaledVector(up, (0.2 + Math.random() * 0.6) * half);
+      this.streakDir.copy(right).multiplyScalar(side * Math.cos(angle)).addScaledVector(up, -Math.sin(angle));
+      this.streakStart = seconds;
+      streak.visible = true;
+    }
+    const age = (seconds - this.streakStart) / life;
+    if (age >= 1) {
+      this.streakStart = -1;
+      this.streakNext = seconds + 7 + Math.random() * 9;
+      streak.visible = false;
+      return;
+    }
+    const travel = 0.75;
+    const head = this.streakFrom.clone().addScaledVector(this.streakDir, travel * age);
+    const length = 0.26 * Math.min(1, age * 5);
+    const position = streak.geometry.getAttribute("position") as THREE.BufferAttribute;
+    for (let step = 0; step <= STREAK_SEGMENTS; step += 1) {
+      const point = head.clone().addScaledVector(this.streakDir, (-length * step) / STREAK_SEGMENTS);
+      // Each interior point is shared by two segments.
+      if (step < STREAK_SEGMENTS) {
+        position.setXYZ(step * 2, point.x, point.y, point.z);
+      }
+      if (step > 0) {
+        position.setXYZ(step * 2 - 1, point.x, point.y, point.z);
+      }
+    }
+    position.needsUpdate = true;
+    material.opacity = Math.sin(Math.PI * age) * 0.9;
+  }
+
+  /** Slow camera drift while nobody is touching anything. */
+  private updateIdleDrift(): void {
+    const reduced = this.options.reducedMotion();
+    const idle =
+      !reduced &&
+      !this.flight &&
+      !this.interacting &&
+      this.focusSelected === null &&
+      this.hovered === null &&
+      !document.hidden &&
+      performance.now() >= this.idleResumeAt;
+    const now = performance.now();
+    // OrbitControls advances autoRotate per call, so scale by frame time to keep
+    // the drift the same speed at 30, 60 or 120 fps.
+    const frames = Math.min(3, Math.max(0, (now - this.lastDrift) / (1000 / 60)));
+    this.lastDrift = now;
+    if (reduced) {
+      this.spin = 0;
+    } else {
+      this.spin += ((idle ? 1 : 0) - this.spin) * Math.min(1, (idle ? 0.02 : 0.12) * frames);
+      if (this.spin < 0.01) {
+        this.spin = 0;
+      }
+    }
+    this.controls.autoRotate = this.spin > 0;
+    this.controls.autoRotateSpeed = IDLE_SPIN * this.spin * frames;
   }
 
   /* --------------------------------------------------------------- frame */
@@ -1263,11 +1572,10 @@ export class ThreeRenderer implements GraphView {
         return;
       }
       this.raf = requestAnimationFrame(loop);
-      if (this.contextLost) {
-        return;
-      }
       this.time = performance.now();
-      const time = this.options.reducedMotion() ? 0 : this.time / 1000;
+      const animate = !this.options.reducedMotion();
+      const time = animate ? this.time / 1000 : 0;
+      this.updateIdleDrift();
       this.controls.update();
       if (this.flight) {
         this.stepFlight(this.time);
@@ -1275,6 +1583,7 @@ export class ThreeRenderer implements GraphView {
       this.camera.updateMatrixWorld();
       this.viewProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
       this.updateUniforms(time);
+      this.updateAmbient(time, animate);
       this.updateLabels(false);
       const start = performance.now();
       this.renderer.clear();
@@ -1293,6 +1602,17 @@ export class ThreeRenderer implements GraphView {
     this.raf = requestAnimationFrame(loop);
   }
 
+  private updateAmbient(time: number, animate: boolean): void {
+    if (this.dust) {
+      this.dust.rotation.z = time * 0.014;
+    }
+    if (this.starField) {
+      this.starField.rotation.z = time * 0.005;
+    }
+    this.updatePulses(time, animate);
+    this.updateStreak(time, animate);
+  }
+
   private updateUniforms(time: number): void {
     const pxPerUnit = (this.renderer.domElement.height / this.renderer.getPixelRatio()) / (2 * Math.tan((FOV * Math.PI) / 360));
     this.nodeCoreMaterial.uniforms.uPxPerUnit.value = pxPerUnit;
@@ -1300,18 +1620,30 @@ export class ThreeRenderer implements GraphView {
     this.nodeRingMaterial.uniforms.uPxPerUnit.value = pxPerUnit;
     this.starMaterial.uniforms.uPxPerUnit.value = pxPerUnit;
     this.starMaterial.uniforms.uTime.value = time;
+    const fx = this.options.reducedMotion() ? 0 : 1;
+    const sweep = (time * 0.45) % (Math.PI * 2);
+    for (const material of [this.nodeCoreMaterial, this.nodeGlowMaterial, this.nodeRingMaterial]) {
+      material.uniforms.uTime.value = time;
+      material.uniforms.uSweep.value = sweep;
+      material.uniforms.uFx.value = fx;
+    }
     // The cloud is a ball of normalised radius ~1.02 centred on the orbit
     // target, so the fade window rides the live camera distance: a fixed one
     // would blow out on close-ups and flatten on zoom-outs.
     const distance = this.camera.position.distanceTo(this.controls.target);
     const near = Math.max(0.01, distance - 1.15);
     const far = distance + 1.15;
-    this.nodeCoreMaterial.uniforms.uDepthNear.value = near;
-    this.nodeCoreMaterial.uniforms.uDepthFar.value = far;
-    this.nodeGlowMaterial.uniforms.uDepthNear.value = near;
-    this.nodeGlowMaterial.uniforms.uDepthFar.value = far;
-    this.nodeRingMaterial.uniforms.uDepthNear.value = near;
-    this.nodeRingMaterial.uniforms.uDepthFar.value = far;
+    for (const material of [this.nodeCoreMaterial, this.nodeGlowMaterial, this.nodeRingMaterial]) {
+      material.uniforms.uDepthNear.value = near;
+      material.uniforms.uDepthFar.value = far;
+    }
+    if (this.pulseMaterial) {
+      this.pulseMaterial.uniforms.uPxPerUnit.value = pxPerUnit;
+    }
+    if (this.sweepMaterial) {
+      this.sweepMaterial.uniforms.uSweep.value = sweep;
+      this.sweepMaterial.uniforms.uFx.value = fx;
+    }
     if (this.backgroundMaterial) {
       this.backgroundMaterial.uniforms.uTime.value = time;
       this.backgroundMaterial.uniforms.uResolution.value.set(
@@ -1585,6 +1917,17 @@ export class ThreeRenderer implements GraphView {
     this.resetView();
   };
 
+  private handleInteractStart = (): void => {
+    this.interacting = true;
+    this.spin = 0;
+    this.controls.autoRotate = false;
+  };
+
+  private handleInteractEnd = (): void => {
+    this.interacting = false;
+    this.idleResumeAt = performance.now() + IDLE_RESUME_MS;
+  };
+
   private handleCameraChange = (): void => {
     this.emitCamera();
     this.updateLabels(true);
@@ -1595,59 +1938,6 @@ export class ThreeRenderer implements GraphView {
     this.lastCameraShare = state.share ?? null;
     this.callbacks.onCamera(state);
   }
-
-  private handleContextLost = (event: Event): void => {
-    /* Keep the browser's restore path alive, then hide the white lost-context
-       canvas immediately. Without this the stage can stay white for seconds. */
-    event.preventDefault();
-    if (this.disposed) {
-      return;
-    }
-    this.contextLost = true;
-    this.container.classList.add("is-context-lost");
-    if (this.recovery) {
-      this.recovery.hidden = false;
-    }
-    if (this.recoveryAction) {
-      this.recoveryAction.hidden = true;
-    }
-    window.clearTimeout(this.recoveryTimer);
-    this.recoveryTimer = window.setTimeout(() => {
-      if (this.contextLost && this.recoveryAction) {
-        this.recoveryAction.hidden = false;
-      }
-    }, 4000);
-  };
-
-  private handleContextRestored = (): void => {
-    if (this.disposed) {
-      return;
-    }
-    this.contextLost = false;
-    window.clearTimeout(this.recoveryTimer);
-    /* Three re-initialises GL state on restore; reapply our size/clear colour
-       and draw one frame before revealing the canvas, so the white lost
-       surface never composites into view. */
-    this.renderer.setClearColor(this.theme.id === "mono" ? 0x000000 : GALAXY_DEEP.getHex(), 1);
-    this.resize();
-    this.camera.updateMatrixWorld();
-    this.viewProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
-    this.updateUniforms(performance.now() / 1000);
-    this.renderer.clear();
-    if (this.theme.id !== "mono") {
-      this.renderer.render(this.backgroundScene, this.backgroundCamera);
-    }
-    this.renderer.render(this.scene, this.camera);
-    this.updateLabels(true);
-    this.container.classList.remove("is-context-lost");
-    if (this.recovery) {
-      this.recovery.hidden = true;
-    }
-  };
-
-  private reloadPage = (): void => {
-    window.location.reload();
-  };
 
   private bindEvents(): void {
     const canvas = this.renderer.domElement;
@@ -1671,6 +1961,8 @@ export class ThreeRenderer implements GraphView {
     canvas.removeEventListener("pointerleave", this.handlePointerLeave);
     canvas.removeEventListener("dblclick", this.handleDoubleClick);
     this.controls.removeEventListener("change", this.handleCameraChange);
+    this.controls.removeEventListener("start", this.handleInteractStart);
+    this.controls.removeEventListener("end", this.handleInteractEnd);
     window.removeEventListener("resize", this.resize);
   }
 

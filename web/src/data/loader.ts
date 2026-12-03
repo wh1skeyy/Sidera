@@ -1,5 +1,5 @@
 import { CONFIG } from "../config";
-import { applyDiskLayout } from "../graph/diskLayout";
+import { applyDiskLayout, type LayoutMode } from "../graph/diskLayout";
 import type {
   DetailsPayload,
   EdgeTuple,
@@ -88,7 +88,7 @@ function derive(topics: Topic[], rawEdges: EdgeTuple[], meta: GraphPayload["meta
   return { links, neighbors, maxDegree, maxWeight };
 }
 
-export async function loadGraph(): Promise<GraphData> {
+export async function loadGraph(shape: LayoutMode = "disk"): Promise<GraphData> {
   const started = performance.now();
   const response = await fetch(dataUrl("graph.json"), { cache: "no-cache" });
   if (!response.ok) {
@@ -122,7 +122,7 @@ export async function loadGraph(): Promise<GraphData> {
 
   // Theme-independent layout transform: cluster-aware galaxy-disk placement.
   // Both themes render the exact same coordinates.
-  applyDiskLayout(topics, payload.clusters);
+  applyDiskLayout(topics, payload.clusters, shape);
 
   const byId = new Map<string, Topic>();
   for (const topic of topics) {

@@ -1,4 +1,5 @@
 import type { GraphData } from "../data/types";
+import type { LayoutMode } from "./diskLayout";
 import type { Theme } from "../themes/types";
 import { TopicRenderer } from "./renderer";
 import { ThreeRenderer } from "./threeRenderer";
@@ -21,6 +22,8 @@ export interface ViewCallbacks {
 export interface ViewOptions {
   reducedMotion: () => boolean;
   quality: "high" | "low";
+  /** Decorative volume style; drives the background dust distribution. */
+  shape?: LayoutMode;
 }
 
 /**
