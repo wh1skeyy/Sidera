@@ -7,7 +7,7 @@ dependencies = []
 
 [project.optional-dependencies]
 # Stage 2 (graph processing) dependencies; stage 1 is standard-library only.
-graph = ["networkx>=3.4", "python-louvain>=0.16"]
+graph = ["networkx>=3.4"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

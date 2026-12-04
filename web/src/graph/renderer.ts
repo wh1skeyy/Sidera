@@ -7,17 +7,6 @@ import { buildGraphology, type TopicGraph } from "./adapter";
 
 export interface RendererCallbacks extends ViewCallbacks {}
 
-export interface FocusState {
-  selected: string | null;
-  nodes: Set<string>;
-}
-
-export interface ScreenPolyline {
-  /** Graph-space points. */
-  points: { x: number; y: number }[];
-  weight: number;
-}
-
 function pairKey(a: number, b: number): string {
   return a < b ? `${a}-${b}` : `${b}-${a}`;
 }

@@ -68,8 +68,4 @@ export function buildGraphology(data: GraphData, theme: Theme): TopicGraph {
   return graph;
 }
 
-export function edgeKey(linkIndex: number): string {
-  return `e${linkIndex}`;
-}
-
 export type { Topic };
