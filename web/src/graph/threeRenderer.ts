@@ -1336,12 +1336,12 @@ export class ThreeRenderer implements GraphView {
       this.trailLines = null;
     }
     const selected = this.focusSelected;
-    if (!selected) {
-      this.trailCount = 0;
-      return;
-    }
-    const node = this.data.byId.get(selected);
+    const node = selected ? this.data.byId.get(selected) : undefined;
     if (!node) {
+      this.trailCount = 0;
+      // Lines and the lights that ride them are one piece of state.  Clearing
+      // the lines has to stop the pulses too, or they keep flying to nothing.
+      this.buildPulses([]);
       return;
     }
     const positions: number[] = [];
@@ -1386,6 +1386,8 @@ export class ThreeRenderer implements GraphView {
       trails += 1;
     }
     if (positions.length === 0) {
+      // Every neighbour is filtered out, so there is nothing to ride along.
+      this.buildPulses([]);
       return;
     }
     const geometry = new THREE.BufferGeometry();

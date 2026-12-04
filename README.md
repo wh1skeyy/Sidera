@@ -342,6 +342,7 @@ setup, so the critique below is quantitative:
 | Overview showed 6 cluster labels out of 31 (mono overlay) | Radial label ring spreads inner clusters outward → 23 labels, 0 overlaps |
 | The 3D scene read flat: no per-node depth cue at all (the only fade sat on the star layer, tuned for a different radius band) | Node/glow/ring shaders gained `uDepthNear/Far/Strength`, fed from the live camera distance; far nodes dim, cool toward the nebula tint, near nodes brighten. Mono forces strength 0 so it stays pixel-identical |
 | Clusters merged into one smeared shell (min-centroid-separation / mean-blob = 0.18) | Gravity 1.0 → 0.10 and anchors spread through a 1.15-radius ball instead of a 0.72 shell → separation 0.78 (**4.3×**), blob radius 0.596 → 0.419 |
+| Deselecting a topic removed its link trails but the travelling lights kept flying along them (a leaked draw call: 7 vs a 6-call baseline) | `updateTrails()` now tears down the pulse `Points` on every path that clears the lines, including "no selection" and "all neighbours filtered out" |
 
 Colour stayed restrained: 69 % of coloured pixels fall in a single blue-white
 hue bucket, with warm gold and dusty rose as minor accents (6–9 % each).
