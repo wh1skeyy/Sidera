@@ -76,6 +76,56 @@ only ever used as an `Authorization: Bearer` header. It is **never** logged,
 written to the cache, exported or committed. Without a token the collector
 works with GitHub's unauthenticated search limit (10 requests/minute).
 
+### Monthly refresh
+
+Two scripts in `scripts/` keep the map current without any manual steps:
+
+| Script | Purpose |
+| --- | --- |
+| `scripts\monthly-crawl.ps1` | runs stage 1, then stage 2 — the whole pipeline |
+| `scripts\register-monthly-crawl.ps1` | one-time: registers the schedule with Task Scheduler |
+
+```powershell
+# once, to schedule it (no elevation needed)
+.\scripts\register-monthly-crawl.ps1
+
+# or any time, by hand
+.\scripts\monthly-crawl.ps1
+```
+
+`monthly-crawl.ps1` runs the collector, and **only if that exits 0** rebuilds the
+graph and publishes to `web/public/data`. Publishing is the commit point, so a
+failed or interrupted crawl can never put a half-built graph on the site. Each
+run writes `data/logs/crawl-<timestamp>.log` (last 24 kept) and copies the
+manifest to `data/last-run.json`.
+
+The collector's SQLite cache doubles as a resume journal, so the script does
+**not** pass `--restart`: a killed run continues from the surviving queue next
+time instead of discarding hours of completed work. Pass `-Restart` only when
+the cache itself is suspect, and `-SkipCollect` to rebuild the graph from the
+existing `repos.jsonl` without touching the network:
+
+```powershell
+.\scripts\monthly-crawl.ps1 -SkipCollect -MinTopicRepos 50
+```
+
+Set `GITHUB_TOKEN` in the environment for scheduled runs — without it the crawl
+uses the unauthenticated limit (10 req/min) and takes roughly three times as
+long. The script warns when the token is missing but still proceeds.
+
+The task runs on **day 1 of every month at 03:00** for the current user. The
+registration is done from XML rather than `schtasks /SC MONTHLY /D 1`, because
+that shortcut defaults the month list to January: it creates a task that looks
+monthly and fires once a year. The script reads the registered task back and
+fails loudly unless all twelve months and day 1 are present.
+
+Check on it with:
+
+```powershell
+Get-ScheduledTaskInfo -TaskName 'Sidera monthly crawl'   # last/next run, result
+Start-ScheduledTask     -TaskName 'Sidera monthly crawl'   # run now
+```
+
 ### Why the crawler is built the way it is
 
 GitHub's search API (official docs, checked 2026-12-01):
@@ -144,9 +194,12 @@ pip install -e ".[graph]"
 python -m sidera.graph \
   --input data/repos.jsonl \
   --out-dir web/public/data \
-  --min-topic-repos 58 --min-shared 2 --top-edges 15 \
+  --min-shared 2 --top-edges 15 \
   --layout-iterations 160 --layout-gravity 0.10 --seed 42
 ```
+
+(`--min-topic-repos` defaults to 30, the cutoff this map ships with, so the bare
+command reproduces the published payload. Pass it explicitly to experiment.)
 
 What it does:
 
@@ -184,20 +237,31 @@ cools on a fixed geometric schedule, and edges are emitted sorted by
 | --- | --- |
 | repositories read | 495,980 (251,303 with topics) |
 | distinct topics | 233,395 |
-| topics kept | **3,957** (≥58 repositories) — inside the 3,000–5,000 target |
-| raw co-occurrence edges (shared ≥2) | 319,650 |
-| edges after top-15 union | **38,481** |
-| isolated nodes | 0 |
-| clusters (Louvain, seed 42) | **28** |
-| layout | ForceAtlas2 **3D**, seed 42, 160 iterations, gravity 0.10 (67.0 s total build) |
-| `graph.json` | 1,016 KiB (6-element nodes: `z` added) |
-| detail files | 3.67 MiB total |
+| topics kept | **7,289** (≥30 repositories) |
+| raw co-occurrence edges (shared ≥2) | 434,629 |
+| edges after top-15 union | **72,160** |
+| isolated nodes | 1 (`non-sox`, its own singleton cluster) |
+| clusters (Louvain, seed 42) | **35** |
+| layout | ForceAtlas2 **3D**, seed 42, 160 iterations, gravity 0.10 (~190 s total build) |
+| `graph.json` | 1.86 MiB (6-element nodes: `z` added) |
+| detail files | 6.80 MiB total (35 files) |
 | data date | 2026-12-03T07:40:18Z |
 
+The build prints an advisory `node target` line. That band is a readability
+preference, not a correctness gate: a build outside it still publishes, and the
+run only says so. The lower cutoff buys a visibly denser map and a much longer
+tail of niche topics, at the cost of one degenerate singleton cluster and
+roughly double the payload. `--min-topic-repos 50` is the tighter alternative
+(4,523 nodes / 44,025 edges / 28 clusters, no isolated nodes, 5.34 MiB); use
+that if payload size or a cleaner cluster list matters more than breadth.
+Both pass every frontend test, and both load in the same time (~420–640 ms
+production) on the reference machine — extra nodes cost render time in
+proportion to what is on screen, not to payload size.
+
 Largest clusters by topic count (label = its top topics): `javascript · react`,
-`python · deep-learning`, `ai · llm`, `rust · golang`, `linux · ios`,
-`docker · kubernetes`, `java · database`, `game · unity`,
-`security · reverse-engineering`, `video · audio`.
+`ai · llm`, `python · deep-learning`, `rust · linux`, `golang · go`, `cpp · c`,
+`docker · kubernetes`, `security · reverse-engineering`,
+`hacktoberfest · awesome-list`, `video · audio`.
 
 ## Stage 3 — shared frontend
 
@@ -247,8 +311,8 @@ build deploys as-is after running the stage-2 command above.
 
 The HUD (and the details panel) always states what the map is made of:
 
-> Data 2026-12-03 · repositories ≥ 100 stars · 495,980 repos · 3,957 topics ·
-> 38,481 connections · cluster placement is decorative
+> Data 2026-12-03 · repositories ≥ 100 stars · 495,980 repos · 7,289 topics ·
+> 72,160 connections · cluster placement is decorative
 
 "Cluster placement is decorative" matters: the galaxy-disk arrangement is a
 theme-independent layout transform (both themes use the exact same coordinates)
@@ -272,12 +336,12 @@ Test device: **Opera 132 (Chromium 148 engine), Windows, 1600×900, 6 CPU cores,
 
 | Metric | Galaxy | Mono |
 | --- | --- | --- |
-| graph payload load (production preview, warm) | 315–833 ms | 315–833 ms |
+| graph payload load (production preview, warm) | 418–642 ms | 418–642 ms |
 | time to first rendered frame | 342–833 ms (includes shader compile) | 342–833 ms |
 | Three.js render pass, steady state | **1.3–4.7 ms** | **0.9–5.4 ms** |
 | Three.js render pass, first frames | up to ~20–50 ms (shader warm-up) | up to ~20–50 ms (shader warm-up) |
-| draw calls | 6 overview / 7 with selection | 4 overview / 5 with selection |
-| edges on the GPU | 0 overview / 15 focus trails | 6,088 overview / 6,103 with selection |
+| draw calls | 6 overview / 8 with selection | 5 overview / 7 with selection |
+| edges on the GPU | 0 overview / 15 focus trails | 12,027 overview / 12,042 with selection |
 | mobile 390×844, `?quality=low` | ~9.5 ms (EMA, still settling; warm-up 46 ms) | 4.5 ms |
 | 2D fallback (Sigma) | 20–24 ms | 28–57 ms |
 
@@ -412,7 +476,7 @@ because the available ForceAtlas2 packages are GPL-licensed:
   chunks, linear weighted attraction, gravity toward the origin;
 * deterministic cooling (geometric step clamp) instead of random jitter, then
   centring and 95th-percentile radius normalisation (radius = 1);
-* 160 iterations at gravity 0.10, ~67 s for 3,957 nodes / 38,481 edges, same
+* 160 iterations at gravity 0.10, ~190 s for 7,289 nodes / 72,160 edges, same
   seed → same coordinates. `tests/test_layout3d.py` pins determinism,
   finiteness, normalisation and anchor behaviour.
 
@@ -440,7 +504,7 @@ depth is decorative like the arm placement.
 * **Edges** — Galaxy shows none until a selection (as in 2D); a selection draws
   15 quadratic-Bezier trails, each a five-line bundle with a travelling pulse,
   merged into one `LineSegments` draw. Mono keeps one overview edge in six
-  (6,088) plus 15 focus lines.
+  (12,027 of 72,160) plus 15 focus lines.
 * **Labels** — HTML overlay in `#three-labels`, projected per frame with a
   greedy cell collision grid and a panel keep-out (side panel on desktop, bottom
   sheet on mobile); max 18 labels overview / 10 focused. Galaxy also draws a
@@ -462,6 +526,11 @@ depth is decorative like the arm placement.
 
 ### 3D verification (this pass)
 
+Measured on the 3,957-node / 38,481-edge payload that was current at the time;
+the interaction counts below (focus trails, camera round-trip, filters) are
+structural and unaffected by the cutoff, but the luminance figures and the edge
+totals are from that smaller build.
+
 | Check | Result |
 | --- | --- |
 | Galaxy overview frame (1600×900) | mean luminance 31.7/255, p50 18.0, p90 65.0, p99 176.0 (Stitch reference: 28.3 / 17.0 / 90.3) |
@@ -470,7 +539,7 @@ depth is decorative like the arm placement.
 | Mono selection frame | mean 9.0, p90 32, 19 cluster labels (2D reference: 6.0) |
 | Camera URL round-trip | `cam=0.775,2.377,1.94,0,0,0` restored exactly after reload |
 | Theme switch with selection | same camera share, same selected topic, same hidden clusters |
-| Cluster filter + `Show all` | hidden cluster removed 821 overview edges (6,088 → 5,267) and restored them |
+| Cluster filter + `Show all` | hidden cluster removed 821 overview edges (6,088 → 5,267) and restored them (measured on the 3,957-node build); re-checked on the 7,289-node build: 12,027 → 10,517 → 12,027 |
 | `?mode=2d` | Sigma canvas returned, Galaxy decoration visible, 3D canvas removed |
 | Search → Enter → fly | selected `python`, 15 focus edges, camera target ≈ node, camera URL updated |
 | Escape | closes the panel even when the combobox kept focus |

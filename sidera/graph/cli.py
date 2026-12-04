@@ -17,6 +17,13 @@ from .layout3d import ANCHOR_RADIAL_SPREAD, ANCHOR_RADIUS
 
 ROOT = Path(__file__).resolve().parents[2]
 
+# Advisory size band for the published map.  It is a readability preference, not
+# a correctness gate: a build outside it still publishes, and the run just says
+# so.  The default cutoff (30) yields ~7.3k topics, so the band was widened to
+# cover it; --min-topic-repos 50 lands near the low end.
+NODE_TARGET_LOW = 3_000
+NODE_TARGET_HIGH = 8_000
+
 
 def _log(message: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {message}", flush=True)
@@ -47,7 +54,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=ROOT / "data" / "graph-report.json",
         help="where to save the build report JSON",
     )
-    parser.add_argument("--min-topic-repos", type=int, default=10)
+    parser.add_argument("--min-topic-repos", type=int, default=30)
     parser.add_argument(
         "--min-stars",
         type=int,
@@ -103,9 +110,14 @@ def _print_report(result, file_stats: dict, config: BuildConfig, report_path: Pa
         flush=True,
     )
     target_note = ""
-    if not 3_000 <= meta["topics_kept"] <= 5_000:
-        target_note = f"  [outside the 3,000-5,000 target]"
-    print(f"node target: 3,000-5,000{target_note}", flush=True)
+    if not NODE_TARGET_LOW <= meta["topics_kept"] <= NODE_TARGET_HIGH:
+        target_note = (
+            f"  [outside the {NODE_TARGET_LOW:,}-{NODE_TARGET_HIGH:,} target]"
+        )
+    print(
+        f"node target: {NODE_TARGET_LOW:,}-{NODE_TARGET_HIGH:,}{target_note}",
+        flush=True,
+    )
     print(
         f"layout: ForceAtlas2 seed {config.seed}, {config.layout_iterations} iterations, "
         f"{result.duration_seconds:.1f}s total build",

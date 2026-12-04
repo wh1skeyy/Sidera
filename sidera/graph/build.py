@@ -30,7 +30,7 @@ class BuildConfig:
 
     input_path: Path
     out_dir: Path
-    min_topic_repos: int = 10
+    min_topic_repos: int = 30
     min_repo_stars: int = 100
     max_topics: int | None = None
     min_shared: int = 2
