@@ -1,8 +1,6 @@
 import type { GraphData } from "../data/types";
 import type { LayoutMode } from "./diskLayout";
 import type { Theme } from "../themes/types";
-import { TopicRenderer } from "./renderer";
-import { ThreeRenderer } from "./threeRenderer";
 
 /** Camera shape shared by the 2D (Sigma) and 3D (Three.js) views. */
 export interface ViewCameraState {
@@ -68,24 +66,27 @@ export function supportsWebGL2(): boolean {
 /**
  * Pick the 3D view unless it was explicitly disabled (`?mode=2d`) or the
  * browser cannot provide WebGL2; the Sigma renderer stays as a fallback.
+ * The 2D bundle is imported on demand so 3D visitors never download it.
  */
-export function createGraphView(
+export async function createGraphView(
   data: GraphData,
   container: HTMLElement,
   theme: Theme,
   callbacks: ViewCallbacks,
   options: ViewOptions,
-): GraphView {
+): Promise<GraphView> {
   const requested = new URLSearchParams(window.location.search).get("mode");
   const wants3d = requested !== "2d";
   const can3d = wants3d && supportsWebGL2();
   if (can3d) {
     try {
+      const { ThreeRenderer } = await import("./threeRenderer");
       return new ThreeRenderer(data, container, theme, callbacks, options);
     } catch (error) {
       console.warn("[sidera] 3D renderer unavailable, falling back to 2D", error);
       container.replaceChildren();
     }
   }
+  const { TopicRenderer } = await import("./renderer");
   return new TopicRenderer(data, container, theme, callbacks, options);
 }

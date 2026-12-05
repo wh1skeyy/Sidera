@@ -39,6 +39,8 @@ const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 let data: GraphData | null = null;
 let renderer: GraphView | null = null;
+/** Bumped by every load(); a stale async load must not touch the DOM. */
+let loadGeneration = 0;
 let decoration: GalaxyDecoration | null = null;
 let clusterOverlay: ClusterOverlay | null = null;
 let search: SearchController | null = null;
@@ -144,16 +146,27 @@ function boot(): void {
 }
 
 async function load(): Promise<void> {
+  const generation = ++loadGeneration;
+  const stale = () => generation !== loadGeneration;
   showLoading("Fetching graph data...");
   try {
     performance.mark("sidera:data-start");
     const graph = await loadGraph(currentShape);
     performance.mark("sidera:data-done");
+    if (stale()) {
+      return;
+    }
     data = graph;
     showLoading("Preparing the map...");
     // Yield once so the loading copy paints before the heavy WebGL setup.
     await new Promise((resolve) => requestAnimationFrame(resolve));
-    setupApp(graph);
+    if (stale()) {
+      return;
+    }
+    await setupApp(graph, generation);
+    if (stale()) {
+      return;
+    }
     hideLoading();
     loaded = true;
     const url = readUrl();
@@ -306,7 +319,7 @@ function wireLegend(): void {
 
 /* ------------------------------------------------------------- setup */
 
-function setupApp(graph: GraphData): void {
+async function setupApp(graph: GraphData, generation: number): Promise<void> {
   performance.mark("sidera:setup-start");
   const theme = themeById(store.get().theme);
   const container = element<HTMLElement>("sigma-container");
@@ -382,7 +395,7 @@ function setupApp(graph: GraphData): void {
   // WebGL context. Release it before the new one takes over the container.
   renderer?.kill();
   decoration?.stop();
-  renderer = createGraphView(graph, container, theme, {
+  const next = await createGraphView(graph, container, theme, {
     onHover: (topic) => handleHover(topic),
     onSelect: (topic) => selectTopic(topic, { reason: "graph" }),
     onCamera: (state) => {
@@ -404,6 +417,14 @@ function setupApp(graph: GraphData): void {
     },
     onFrame: () => perf.frame(),
   }, { reducedMotion, quality: pickQuality(), shape: currentShape });
+
+  // A newer load() started while the renderer module was importing; drop this
+  // one instead of overwriting its renderer and leaking a WebGL context.
+  if (generation !== loadGeneration) {
+    next.kill();
+    return;
+  }
+  renderer = next;
 
   if (renderer.mode === "2d" && theme.decoration === "galaxy" && !new URLSearchParams(window.location.search).has("nodec")) {
     ensureDecoration();
