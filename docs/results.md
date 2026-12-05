@@ -156,6 +156,10 @@ The Python tests cover range splitting, date slicing, dedupe by id, the resume j
 ## What was not verified
 
 - **Visual review by a sighted person.** The screenshots in `docs/screenshots/` were checked programmatically for brightness and colour distribution, core-versus-rim contrast, label counts, DOM rectangles and horizontal scroll at 390 px, and compared against the 2D reference frames, but no human judged them aesthetically.
+
+![The 2D path, overview](screenshots/galaxy-overview.png)
+
+![The 2D path, mono theme](screenshots/mono-overview.png)
 - **Real mobile hardware.** The 390×844 layout was exercised through viewport emulation on the desktop GPU, including the bottom sheet's snapping, with synthetic pointer events. Physical pinch, momentum and a phone GPU were not tested.
 - **A browser without WebGL2.** The `?mode=2d` path is verified; the automatic no-WebGL2 branch runs through the same factory but was not exercised on a legacy browser.
 - **Shader behaviour on low-end GPUs.** Adreno, Mali and Intel integrated GPUs were unavailable; only ANGLE D3D11 on the AMD device above was measured.

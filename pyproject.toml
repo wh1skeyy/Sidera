@@ -7,7 +7,17 @@ dependencies = []
 
 [project.optional-dependencies]
 # Stage 2 (graph processing) dependencies; stage 1 is standard-library only.
-graph = ["networkx>=3.4"]
+# numpy is not pulled in by networkx by default, and the layout needs it.
+graph = ["networkx>=3.4", "numpy>=1.24"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+# The repository root also holds web/, data/ and tests/, so setuptools cannot
+# guess the package list and refuses the flat layout without this.
+[tool.setuptools]
+packages = ["sidera", "sidera.collector", "sidera.graph"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

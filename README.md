@@ -12,6 +12,8 @@ cd web && npm install && npm run dev      # http://127.0.0.1:5173
 
 The committed payload in `web/public/data/` is a full build, so `npm run dev` works without running the collector at all. `python -m sidera.graph` rebuilds that payload from a collected `data/repos.jsonl`; see [getting-started](docs/getting-started.md).
 
+![The galaxy theme, showing topic clusters in 3D](docs/screenshots/galaxy-3d-overview.png)
+
 Docs:
 
 - [Getting started](docs/getting-started.md): prerequisites, install, first run.

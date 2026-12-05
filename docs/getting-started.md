@@ -8,7 +8,7 @@ order: 1
 
 ## Prerequisites
 
-Python 3.11 or newer for both stages. The collector uses only the standard library; the graph stage needs NetworkX. Node 20 or newer and npm for the frontend (this build was made with Node 24.12 and npm 11.6).
+Python 3.11 or newer for both stages. The collector uses only the standard library; the graph stage needs NetworkX and numpy, both installed by the `graph` extra below. Node 20 or newer and npm for the frontend (this build was made with Node 24.12 and npm 11.6).
 
 ## Install
 

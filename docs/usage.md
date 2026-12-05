@@ -64,11 +64,13 @@ Fewer, larger clusters:
 python -m sidera.graph --resolution 0.6
 ```
 
-A quick experiment on the first ten thousand repositories, without committing to a full layout run:
+A quick experiment on the first ten thousand repositories, written somewhere throwaway so the committed payload is never touched:
 
 ```bash
-python -m sidera.graph --limit 10000 --out-dir /tmp/sidera-try
+python -m sidera.graph --limit 10000 --out-dir data/try --report data/try/report.json
 ```
+
+Both flags are needed: `--out-dir` moves the payload, `--report` moves the report, and the defaults for both point at the committed build.
 
 The build prints a report and also writes it to `data/graph-report.json`.
 
@@ -96,6 +98,12 @@ npm run typecheck  # tsc --noEmit
 - **Galaxy / Mono** switches theme without losing the camera, the selection or the hidden clusters.
 - **Disc / Puff / Ball** changes the 3D volume style. It is decorative, like the cluster placement.
 - **Aa** enlarges the interface text and is remembered between visits.
+
+![Mono theme with a topic selected](screenshots/mono-selection.png)
+
+The same selection in 3D, with the camera pushed in:
+
+![Mono theme in 3D, zoomed to a cluster](screenshots/mono-3d-closeup.png)
 
 ## Sharing a view
 

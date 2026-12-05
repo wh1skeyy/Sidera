@@ -17,7 +17,7 @@ The committed payload was built from a full crawl on 2026-12-03 and a graph buil
 | Node | 24.12.0 |
 | npm | 11.6.2 |
 
-The collector itself has no third-party dependencies; NetworkX is needed only by the graph stage. numpy is required by the layout and comes in with the `graph` extra.
+The collector itself has no third-party dependencies; NetworkX and numpy are needed only by the graph stage, and the `graph` extra installs both.
 
 ## Run order
 
