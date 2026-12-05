@@ -1,6 +1,6 @@
 ---
 title: Deploy
-description: Shipping the static bundle, and what is not configured in this repository.
+description: Shipping the static bundle, and how the live site is built and published.
 order: 9
 ---
 
@@ -37,9 +37,17 @@ Because the output is plain files with relative URLs, any static host works: upl
 
 A single-page rewrite rule is not needed. The app puts its state in the hash and the query string, so every URL the site produces points at `index.html` anyway.
 
+## GitHub Pages
+
+The site is published at **https://wh1skeyy.github.io/Sidera/** by `.github/workflows/deploy.yml`. On every push to `master` the workflow installs with `npm ci`, runs `npm test`, builds, and uploads `web/dist/` as the Pages artifact. It can also be started by hand from the Actions tab.
+
+Because this is a project site it is served from the `/Sidera/` subpath, not from a domain root. That is exactly the case the relative `base` and `document.baseURI` settings exist for, and the bundle is tested from that subpath rather than assumed to work there.
+
+The workflow needs the Pages source set to GitHub Actions, which is a repository setting rather than a file. `gh api -X POST repos/<owner>/<repo>/pages -f build_type=workflow` sets it.
+
 ## What this repository does not have
 
-There is no CI workflow (`.github/` does not exist), no `netlify.toml`, no `vercel.json` and no committed deploy script. Nothing is currently published, and this repository states no live URL. If a deployment is set up later, the only things it must do are `cd web && npm ci && npm run build` and serve `web/dist/`; the data refresh is a separate, scheduled concern handled by `scripts/monthly-crawl.ps1` (see [Configuration](configuration.md)).
+There is no `netlify.toml`, no `vercel.json` and no committed deploy script. The data refresh is a separate, scheduled concern handled by `scripts/monthly-crawl.ps1` (see [Configuration](configuration.md)).
 
 That separation matters for a static host: a deploy ships code, a crawl ships data. Rebuilding the payload changes files under `web/public/data/`, so it requires a rebuild and redeploy of the bundle to become visible.
 

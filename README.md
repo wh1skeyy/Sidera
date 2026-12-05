@@ -1,6 +1,8 @@
 # Sidera
 
-Sidera is a static, interactive map of GitHub topics: every node is a topic, and two topics are joined when the same repositories carry both. It exists to make the shape of the ecosystem legible at a glance, which a search box and a tag list cannot do. A Python pipeline collects public repositories and precomputes the graph, clusters and a 3D layout; a TypeScript frontend renders the result with no server behind it, so the whole thing ships as a folder of static files. Status: usable, with the payload for a full crawl of 2026-12-03 committed.
+**[Open the live map](https://wh1skeyy.github.io/Sidera/)**
+
+Sidera is a static, interactive map of GitHub topics: every node is a topic, and two topics are joined when the same repositories carry both. It exists to make the shape of the ecosystem legible at a glance, which a search box and a tag list cannot do. A Python pipeline collects public repositories and precomputes the graph, clusters and a 3D layout; a TypeScript frontend renders the result with no server behind it, so the whole thing ships as a folder of static files. Status: published, with the payload for a full crawl of 2026-12-03 committed.
 
 Quick start, from a clean checkout:
 

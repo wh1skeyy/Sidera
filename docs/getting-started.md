@@ -6,6 +6,10 @@ order: 1
 
 # Getting started
 
+## Just looking at the map
+
+The site is live at **https://wh1skeyy.github.io/Sidera/**. Nothing needs to be installed to use it; the rest of this page is about running it from source.
+
 ## Prerequisites
 
 Python 3.11 or newer for both stages. The collector uses only the standard library; the graph stage needs NetworkX and numpy, both installed by the `graph` extra below. Node 20 or newer and npm for the frontend (this build was made with Node 24.12 and npm 11.6).
