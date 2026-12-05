@@ -14,12 +14,14 @@ html {
   height: 100%;
   font-size: 15px;
   background: var(--bg);
+  overflow-x: hidden;
 }
 
 body {
   margin: 0;
   height: 100%;
   overflow: hidden;
+  overflow-x: hidden;
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-ui);
@@ -129,6 +131,7 @@ kbd {
 .app {
   display: grid;
   grid-template-rows: var(--topbar-h) 1fr;
+  grid-template-columns: minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
 }
@@ -1552,8 +1555,8 @@ html[data-renderer="3d"] #grid-overlay {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem 0.7rem;
+    gap: 0.45rem;
+    padding: 0.45rem 0.6rem;
     min-height: 3.4rem;
   }
 
@@ -1572,10 +1575,15 @@ html[data-renderer="3d"] #grid-overlay {
     display: none !important;
   }
 
+  /* The four controls need ~340px; they wrap instead of widening the
+     grid column, which is what used to overflow narrow viewports. */
   .actions {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
     margin-left: auto;
-    gap: 0.35rem;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    min-width: 0;
   }
 
   .search {
@@ -1623,7 +1631,19 @@ html[data-renderer="3d"] #grid-overlay {
   }
 
   .theme-switch {
-    padding: 2px;
+    padding: 1px;
+    gap: 1px;
+  }
+
+  .theme-switch__button {
+    padding: 0 0.4rem;
+    gap: 0;
+  }
+
+  /* The dots duplicate the pressed state that the pill already shows, so
+     they are dropped here to keep the row to one line on a phone. */
+  .theme-switch__dot {
+    display: none;
   }
 
   html[data-text-scale="large"] .button--icon,
@@ -1836,6 +1856,26 @@ html[data-renderer="3d"] #grid-overlay {
 
   .overlay__card {
     padding: var(--space-5) var(--space-4);
+  }
+}
+
+/* Phones at the narrow end (iPhone SE, 320px) cannot fit the four controls
+   on one line, so the theme and shape pills are tightened further. */
+@media (max-width: 360px) {
+  .topbar {
+    padding: 0.45rem 0.45rem;
+  }
+
+  .actions {
+    gap: 0.15rem;
+  }
+
+  .theme-switch {
+    padding: 0;
+  }
+
+  .theme-switch__button {
+    padding: 0 0.26rem;
   }
 }
 
