@@ -50,10 +50,6 @@ function monoGrey(share: number): THREE.Color {
   return new THREE.Color(value, value, value);
 }
 
-function hexColor(value: string): THREE.Color {
-  return new THREE.Color(value);
-}
-
 /**
  * Ambient motion lives in the vertex shader so it costs nothing on the CPU.
  * FX 0 = none, 1 = Galaxy shimmer + occasional flare, 2 = Mono radar sweep,
@@ -591,7 +587,7 @@ export class ThreeRenderer implements GraphView {
     this.startLoop();
   }
 
-  /* ------------------------------------------------------------ public API */
+  /* public api */
 
   setFocus(topic: string | null, focus: Set<string>): void {
     this.focusSelected = topic;
@@ -766,7 +762,7 @@ export class ThreeRenderer implements GraphView {
     delete document.documentElement.dataset.renderer;
   }
 
-  /* ------------------------------------------------------------- visuals */
+  /* visuals */
 
   private disposeVisuals(): void {
     const disposeObject = (object: THREE.Object3D): void => {
@@ -1158,7 +1154,7 @@ export class ThreeRenderer implements GraphView {
     }
   }
 
-  /* --------------------------------------------------------------- state */
+  /* state */
 
   private updateNodeState(): void {
     const hasFocus = this.focusSelected !== null;
@@ -1193,7 +1189,7 @@ export class ThreeRenderer implements GraphView {
       } else {
         let tint = palette.get(topic.cluster);
         if (!tint) {
-          tint = hexColor(galaxyColor(topic.cluster));
+          tint = new THREE.Color(galaxyColor(topic.cluster));
           palette.set(topic.cluster, tint);
         }
         color = tint.clone();
@@ -1566,7 +1562,7 @@ export class ThreeRenderer implements GraphView {
     this.controls.autoRotateSpeed = IDLE_SPIN * this.spin * frames;
   }
 
-  /* --------------------------------------------------------------- frame */
+  /* frame */
 
   private startLoop(): void {
     const loop = (): void => {
@@ -1687,7 +1683,7 @@ export class ThreeRenderer implements GraphView {
     }
   }
 
-  /* --------------------------------------------------------------- labels */
+  /* labels */
 
   private updateLabels(force: boolean): void {
     if (!this.labelHost.isConnected) {
@@ -1814,7 +1810,7 @@ export class ThreeRenderer implements GraphView {
     return entry;
   }
 
-  /* ------------------------------------------------------------- project */
+  /* project */
 
   private projectToScreen(x: number, y: number, z: number): { x: number; y: number; depth: number } | null {
     const elements = this.viewProjection.elements;
@@ -1873,7 +1869,7 @@ export class ThreeRenderer implements GraphView {
     return best;
   }
 
-  /* -------------------------------------------------------------- events */
+  /* events */
 
   private updateHover(topic: Topic | null): void {
     const id = topic?.id ?? null;

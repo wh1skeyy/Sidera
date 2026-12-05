@@ -124,7 +124,7 @@ kbd {
   top: 0.65rem;
 }
 
-/* ---------------------------------------------------------------- shell */
+/* shell */
 
 .app {
   display: grid;
@@ -133,7 +133,7 @@ kbd {
   height: 100dvh;
 }
 
-/* --------------------------------------------------------------- topbar */
+/* topbar */
 
 .topbar {
   position: relative;
@@ -185,7 +185,7 @@ kbd {
   display: none;
 }
 
-/* --------------------------------------------------------------- search */
+/* search */
 
 .search {
   position: relative;
@@ -326,7 +326,7 @@ kbd {
   gap: 0.3rem;
 }
 
-/* -------------------------------------------------------------- actions */
+/* actions */
 
 .actions {
   display: flex;
@@ -431,7 +431,7 @@ kbd {
   color: var(--bg);
 }
 
-/* ---------------------------------------------------------------- stage */
+/* stage */
 
 .stage {
   position: relative;
@@ -612,7 +612,7 @@ html[data-renderer="3d"] #grid-overlay {
   display: none !important;
 }
 
-/* ------------------------------------------------------------ side index */
+/* side index */
 
 .side-index {
   position: absolute;
@@ -711,7 +711,7 @@ html[data-renderer="3d"] #grid-overlay {
   font-variant-numeric: tabular-nums;
 }
 
-/* ------------------------------------------------------------- readouts */
+/* readouts */
 
 .readouts {
   position: absolute;
@@ -754,7 +754,7 @@ html[data-renderer="3d"] #grid-overlay {
   max-width: none;
 }
 
-/* --------------------------------------------------------------- panel */
+/* panel */
 
 .panel {
   position: absolute;
@@ -1032,7 +1032,7 @@ html[data-renderer="3d"] #grid-overlay {
   color: var(--fg-faint);
 }
 
-/* --------------------------------------------------------------- legend */
+/* legend */
 
 .legend {
   position: absolute;
@@ -1237,7 +1237,7 @@ html[data-renderer="3d"] #grid-overlay {
   white-space: nowrap;
 }
 
-/* ---------------------------------------------------------- footer note */
+/* footer note */
 
 .hud-note {
   position: absolute;
@@ -1276,7 +1276,7 @@ html[data-renderer="3d"] #grid-overlay {
   font-variant-numeric: tabular-nums;
 }
 
-/* ------------------------------------------------------------ onboarding */
+/* onboarding */
 
 .onboarding {
   position: absolute;
@@ -1355,7 +1355,7 @@ html[data-renderer="3d"] #grid-overlay {
   }
 }
 
-/* ---------------------------------------------------------------- toast */
+/* toast */
 
 .toast {
   position: absolute;
@@ -1385,7 +1385,7 @@ html[data-renderer="3d"] #grid-overlay {
   color: #ffd2d2;
 }
 
-/* -------------------------------------------------------------- overlays */
+/* overlays */
 
 .overlay {
   position: fixed;
@@ -1510,7 +1510,7 @@ html[data-renderer="3d"] #grid-overlay {
   margin-top: 0.8rem;
 }
 
-/* ------------------------------------------------------------ responsive */
+/* responsive */
 
 @media (max-width: 1240px) {
   .button__label {
@@ -1845,7 +1845,7 @@ html[data-renderer="3d"] #grid-overlay {
   }
 }
 
-/* ------------------------------------------------------- larger text */
+/* larger text */
 
 [data-text-scale="large"] .search__input,
 [data-text-scale="large"] .button,
@@ -1874,7 +1874,7 @@ html[data-renderer="3d"] #grid-overlay {
   font-size: var(--text-xs);
 }
 
-/* ------------------------------------------------------------ motion */
+/* motion */
 
 @media (prefers-reduced-motion: reduce) {
   *,

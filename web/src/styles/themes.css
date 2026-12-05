@@ -5,7 +5,7 @@
  * scientific atlas with hairlines and square corners.
  */
 
-/* ---------------------------------------------------------------- Galaxy */
+/* galaxy */
 
 [data-theme="galaxy"] .stage {
   background:
@@ -147,7 +147,7 @@
   border-top-color: rgba(164, 201, 255, 0.14);
 }
 
-/* --------------------------------------------------- Galaxy atmosphere */
+/* galaxy atmosphere */
 
 [data-theme="galaxy"] .topbar {
   background:
@@ -362,7 +362,7 @@
   100% { opacity: 0; transform: translate(-50%, -50%) scale(1.85); }
 }
 
-/* ------------------------------------------------------------------ Mono */
+/* mono */
 
 [data-theme="mono"] body,
 [data-theme="mono"] .app,

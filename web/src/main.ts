@@ -71,8 +71,6 @@ function reducedMotion(): boolean {
   return motionQuery.matches;
 }
 
-/* ---------------------------------------------------------------- toast */
-
 let toastTimer = 0;
 function toast(message: string, tone: "info" | "error" = "info"): void {
   const node = element<HTMLElement>("toast");
@@ -82,8 +80,6 @@ function toast(message: string, tone: "info" | "error" = "info"): void {
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => node.classList.remove("is-visible"), 4200);
 }
-
-/* -------------------------------------------------------------- loading */
 
 function showLoading(detail: string): void {
   setText("loading-detail", detail);
@@ -101,8 +97,6 @@ function showError(message: string): void {
   element<HTMLElement>("error-detail").textContent = message;
   element<HTMLElement>("error").hidden = false;
 }
-
-/* --------------------------------------------------------------- boot */
 
 function boot(): void {
   const url = readUrl();
@@ -207,8 +201,6 @@ function announceData(graph: GraphData): void {
   element<HTMLElement>("hud-note").hidden = false;
 }
 
-/* ------------------------------------------------------------- wiring */
-
 function wireChrome(): void {
   onboarding = new Onboarding(element<HTMLElement>("onboarding"), element<HTMLButtonElement>("onboarding-close"));
   wireLegend();
@@ -278,8 +270,6 @@ function wireChrome(): void {
   });
 }
 
-/* ------------------------------------------------------------- legend */
-
 function wireLegend(): void {
   const legend = element<HTMLElement>("filters");
   const toggle = element<HTMLButtonElement>("legend-toggle");
@@ -316,8 +306,6 @@ function wireLegend(): void {
   });
   sync();
 }
-
-/* ------------------------------------------------------------- setup */
 
 async function setupApp(graph: GraphData, generation: number): Promise<void> {
   performance.mark("sidera:setup-start");
@@ -498,8 +486,6 @@ function installDebugApi(graph: GraphData): void {
   }, 6000);
 }
 
-/* ---------------------------------------------------------- decoration */
-
 function ensureDecoration(): void {
   if (!data || !renderer) {
     return;
@@ -544,8 +530,6 @@ function pickQuality(): "high" | "low" {
   const small = window.innerWidth < CONFIG.mobileBreakpoint;
   return coarse && small ? "low" : "high";
 }
-
-/* ---------------------------------------------------------- selection */
 
 const FOCUS_EDGE_LIMIT = CONFIG.neighborLimit;
 
@@ -648,8 +632,6 @@ async function loadPanelRepos(node: Topic): Promise<void> {
   }
 }
 
-/* ------------------------------------------------------------- themes */
-
 function setTheme(id: ThemeId): void {
   store.set({ theme: id });
   storeTheme(id);
@@ -723,8 +705,6 @@ function applyTextScale(larger: boolean): void {
   document.documentElement.dataset.textScale = larger ? "large" : "normal";
   element<HTMLButtonElement>("text-scale").setAttribute("aria-pressed", larger ? "true" : "false");
 }
-
-/* ------------------------------------------------------------- start */
 
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", boot);

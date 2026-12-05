@@ -10,13 +10,13 @@ renderer kept as a 2D fallback.
 
 | Stage | Scope | State |
 | --- | --- | --- |
-| 1 | Python data collection (repositories → JSONL) | ✅ implemented, tested, run on real data |
-| 2 | Graph processing (topics, edges, clusters, layout) | ✅ implemented, tested, built from the real crawl |
-| 3 | Shared frontend (Sigma.js, interactions, state) | ✅ implemented, built, exercised in a browser |
-| 4A | Galaxy theme (2D) | ✅ implemented, refined, screenshots — now the fallback path |
-| 4B | Mono theme (2D) | ✅ implemented, refined, screenshots — now the fallback path |
-| 5 | 3D conversion (Three.js, 3D layout, both themes in perspective) | ✅ implemented, verified, screenshots |
-| 6 | UI redesign (Stitch reference: tokens, top bar, cluster legend, details panel, mobile sheet, footer) | ✅ implemented, verified, screenshots |
+| 1 | Python data collection (repositories → JSONL) | implemented, tested, run on real data |
+| 2 | Graph processing (topics, edges, clusters, layout) | implemented, tested, built from the real crawl |
+| 3 | Shared frontend (Sigma.js, interactions, state) | implemented, built, exercised in a browser |
+| 4A | Galaxy theme (2D) | implemented, refined, screenshots — now the fallback path |
+| 4B | Mono theme (2D) | implemented, refined, screenshots — now the fallback path |
+| 5 | 3D conversion (Three.js, 3D layout, both themes in perspective) | implemented, verified, screenshots |
+| 6 | UI redesign (Stitch reference: tokens, top bar, cluster legend, details panel, mobile sheet, footer) | implemented, verified, screenshots |
 
 ## Repository layout
 

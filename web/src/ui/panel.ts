@@ -77,8 +77,6 @@ export class Panel {
     this.setupSheet();
   }
 
-  /* ------------------------------------------------------- mobile sheet */
-
   private isMobile(): boolean {
     return this.media?.matches ?? false;
   }
@@ -158,8 +156,6 @@ export class Panel {
     }
     panel.dataset.sheet = this.sheet;
   }
-
-  /* -------------------------------------------------------------- panel */
 
   show(data: PanelData): void {
     const { panel, eyebrow, title, stats, related, repos } = this.elements;

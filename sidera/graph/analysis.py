@@ -1,4 +1,4 @@
-"""Community detection and ForceAtlas2 layout (both seeded for determinism)."""
+"""The weighted graph and the community detection run on it."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from .cooccurrence import Edge
 
 
 def build_networkx(node_count: int, edges: Iterable[Edge], counts: list[int]) -> nx.Graph:
-    """Build the weighted graph used for clustering and layout.
+    """Build the weighted graph used for clustering.
 
     Node insertion order is ``range(node_count)`` and edge order is the sorted
     export order, so the graph is identical on every run.
